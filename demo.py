@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Run two loopback nodes with disposable state until Fabric Desktop quits."""
+import os
+import secrets
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager, ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+NODE = HERE.parent / "fabric-rs/target/debug/fabric-rs"
+APP = HERE / "target/debug/fabric-gtk"
+LISTEN = "/ip4/127.0.0.1/tcp/0"
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def cli(*args, content=None):
+    return subprocess.run([NODE, *args], input=content, text=True, check=True,
+                          stdout=subprocess.PIPE, timeout=15).stdout.strip()
+
+
+def start(stack, workspace):
+    log = workspace.with_suffix(".log")
+    with log.open("w") as out:
+        node = subprocess.Popen([NODE, "up", "--state", workspace, "--no-tun"],
+                                stdout=out, stderr=out)
+    stack.callback(stop, node)
+    for _ in range(100):
+        if node.poll() is not None:
+            break
+        for line in log.read_text().splitlines():
+            if line.startswith("Listening ") and (workspace / "store/control.sock").is_socket():
+                return line.split()[1]
+        time.sleep(0.05)
+    raise RuntimeError(log.read_text())
+
+
+@contextmanager
+def lab():
+    if not (APP.exists() and NODE.exists()):
+        raise SystemExit("Build fabric-rs and fabric-gtk first. See README.md.")
+    with tempfile.TemporaryDirectory(prefix="fabric-demo-") as directory, ExitStack() as stack:
+        root = Path(directory)
+        desk = root / "desk"
+        secret = root / "pass"
+        secret.touch(mode=0o600)
+        secret.write_text(secrets.token_hex(24))
+        owner = ["--state", desk, "--passphrase-file", secret]
+        cli("circle", "init", *owner, "--name", "personal", "--device", "studio-desk",
+            "--listen", LISTEN)
+        pin = start(stack, desk)
+        for name in ["laptop", "studio-server"]:
+            device = cli("device", "--state", root / name)
+            bundle = root / (name + ".json")
+            cli("circle", "admit", device, *owner, "--name", name, "--gate", pin, "--out", bundle)
+            cli("join", "--state", root / name, "--listen", LISTEN, bundle)
+        start(stack, root / "laptop")
+        for name, count in [("Documents", 5), ("Photography", 2), ("Projects", 3)]:
+            cli("bucket", *owner, "create", name)
+            for n in range(count):
+                cli("bucket", "--state", desk, "put", name, "-", "--name", f"notes-{n}.txt",
+                    content=f"Sample file {n} in {name}")
+        cli("bucket", "--state", desk, "place", "Documents", "folder", root / "Documents")
+        cli("astral", "--state", desk, "subject", "subject:queues/jobs", "--delivery", "shared")
+        env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), FABRIC_DEMO="1")
+        yield desk, env
+
+
+if __name__ == "__main__":
+    with lab() as (desk, env):
+        print("Choose Quit Fabric Desktop or Ctrl+Q to end the demo.", flush=True)
+        subprocess.run([APP, "--state", desk], env=env, check=True)

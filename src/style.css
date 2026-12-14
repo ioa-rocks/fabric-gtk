@@ -1,0 +1,19 @@
+.rail { background-color: alpha(currentColor, 0.035); padding: 0 12px 16px; }
+.brand { padding: 19px 12px 21px; }
+.nav { border-radius: 10px; padding: 10px 13px; font-weight: 500; }
+.nav.selected { background-color: alpha(@accent_bg_color, 0.15); color: @accent_color; font-weight: 700; }
+.foot { margin: 15px 12px 4px; font-weight: 600; font-size: 0.92em; }
+.body { padding: 10px 32px 32px; }
+.section { min-height: 38px; margin: 14px 0 5px; }
+.entry-row { padding: 12px 16px; min-height: 36px; }
+.fact { padding: 14px 16px; }
+.emblem { border-radius: 10px; background-color: alpha(currentColor, 0.06); padding: 9px; }
+.bucket { padding: 0; border-radius: 0; font-weight: normal; }
+.bucket .emblem { color: @accent_color; background-color: alpha(@accent_bg_color, 0.11); }
+.badge { font-size: 0.88em; font-weight: 600; padding: 4px 10px; border-radius: 18px; background-color: alpha(currentColor, 0.095); }
+.neutral { color: alpha(currentColor,0.70); }
+.hero { border-radius: 17px; background-image: linear-gradient(110deg, #103d48, #10695f); color: white; }
+.hero-text { padding: 24px 255px 24px 26px; }
+.hero .signal { font-size: 0.95em; font-weight: 650; color: #8ff4cd; }
+.hero .detail { color: #d3eee9; }
+.entry-row .caption { opacity: 0.76; font-size: 0.92em; }
