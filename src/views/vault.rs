@@ -36,7 +36,7 @@ pub(super) fn list(p: &Panel, body: &Box, compact: bool) {
         "Buckets",
         compact.then(|| link(p, "All buckets", Page::Vault)),
     );
-    let Some(items) = service(p, &group, "Vault", &p.data.buckets) else {
+    let Some(items) = service(p, &group, Service::Vault, &p.data.buckets) else {
         return;
     };
     if items.is_empty() {
@@ -66,7 +66,7 @@ pub(super) fn list(p: &Panel, body: &Box, compact: bool) {
 }
 
 pub(super) fn detail(p: &Panel, body: &Box, id: &str) {
-    let Some(items) = service(p, body, "Vault", &p.data.buckets) else {
+    let Some(items) = service(p, body, Service::Vault, &p.data.buckets) else {
         return;
     };
     let Some(b) = items.iter().find(|x| x.id == id) else {
@@ -75,11 +75,43 @@ pub(super) fn detail(p: &Panel, body: &Box, id: &str) {
     };
     let group = section(body, "Local copy", None);
     append(&group, &bucket_row(p, b));
+    if let Some(access) = &b.participation {
+        fact(
+            &group,
+            "Local participation",
+            match access.as_str() {
+                "share" => "Share",
+                "pull" => "Pull only",
+                "metadata" => "Metadata only",
+                "deny" => "Denied",
+                other => other,
+            },
+        );
+    }
+    if let Some(available) = b.storage_available {
+        fact(
+            &group,
+            "Storage",
+            if available { "Available" } else { "Offline" },
+        );
+    }
+    if b.placement == "cache" {
+        if let Some(bytes) = b.cache_bytes {
+            fact(&group, "Cached", gtk::glib::format_size(bytes));
+        }
+        if let Some(limit) = b.keep.filter(|&n| n > 0) {
+            fact(&group, "Cache budget", gtk::glib::format_size(limit));
+        }
+        if let Some(count) = b.cache_unconfirmed {
+            fact(&group, "Awaiting another copy", count);
+        }
+    }
     fact(&group, "Objects", b.objects);
     fact(&group, "Conflicts", b.conflicts);
     fact(&group, "Held deletions", b.held_deletions);
     fact(&group, "Bucket ID", &b.id);
     fact(&group, "Owner", &b.owner);
+    replicas(body, b);
     let locations = section(body, "Folders", None);
     if b.folder.is_empty() && b.mounts.is_empty() {
         append(
@@ -116,5 +148,47 @@ pub(super) fn detail(p: &Panel, body: &Box, id: &str) {
         });
         row.append(&open);
         append(&locations, &row);
+    }
+}
+
+fn replicas(body: &Box, b: &Bucket) {
+    let group = section(body, "Last peer reports", None);
+    if b.peers.is_empty() {
+        append(
+            &group,
+            &entry(
+                "computer-symbolic",
+                "No reports yet",
+                "Only peers reporting this bucket appear here",
+            ),
+        );
+    }
+    for peer in &b.peers {
+        let at = gtk::glib::DateTime::from_unix_local(peer.at / 1_000_000_000)
+            .and_then(|d| d.format("%b %e, %H:%M:%S"))
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let mode = match peer.mode.as_str() {
+            "full" if peer.folder => "Working folder",
+            "full" => "Full copy",
+            "cache" => "On demand",
+            "" => "Unsubscribed",
+            other => other,
+        };
+        let row = entry(
+            "computer-symbolic",
+            &peer.name,
+            &format!(
+                "{} / {} held   ·   {mode}   ·   {at}",
+                peer.held, peer.files
+            ),
+        );
+        row.set_tooltip_text(Some(&peer.peer_id));
+        if peer.connected {
+            badge(&row, "Online", "success");
+        } else {
+            badge(&row, "Offline", "neutral");
+        }
+        append(&group, &row);
     }
 }

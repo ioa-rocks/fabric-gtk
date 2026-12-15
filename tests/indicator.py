@@ -1,4 +1,5 @@
 """Exercise the exported menu on a private bus and X display."""
+import json
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from demo import APP, lab, stop
+from demo import APP, cli, lab, stop
 
 WATCHER = "org.kde.StatusNotifierWatcher"
 XML = """
@@ -61,6 +62,19 @@ def test():
         item = layout()[label]
         menu("Event", GLib.Variant("(isvu)", (item, "clicked", GLib.Variant("i", 0), 0)))
 
+    def press(x, y):
+        subprocess.run(["xdotool", "mousemove", "--window", window, str(x), str(y), "click", "1"],
+                       check=True)
+
+    def copy_summary():
+        press(866, 95)
+        return subprocess.check_output(["xclip", "-selection", "clipboard", "-o"],
+                                       text=True, timeout=3)
+
+    def refresh():
+        subprocess.run(["xdotool", "windowfocus", window, "key", "--clearmodifiers", "ctrl+r"],
+                       check=True)
+
     with lab() as (desk, env):
         # Start before the panel. The app should remain reachable and register
         # when the desktop catches up.
@@ -82,8 +96,15 @@ def test():
             wait_until(lambda: "studio-desk  ·  Connected" in layout())
             assert not visible()
             print(list(layout()))
+            if os.getenv("FABRIC_PREVIEW"):
+                def second_copy():
+                    buckets = json.loads(cli("bucket", "--state", desk, "list"))
+                    return any(peer["held"] == 2 for b in buckets if b["name"] == "Photography"
+                               for peer in b["peers"])
+                wait_until(second_copy)
             click("Photography  ·  2/2 local")
             window = wait_until(visible)
+            refresh()
             time.sleep(0.4)
             if output := os.getenv("FABRIC_PREVIEW"):
                 subprocess.run(["import", "-window", window, output + "-detail.png"], check=True, timeout=5)
@@ -96,6 +117,46 @@ def test():
                 subprocess.run(["import", "-window", visible(), output + ".png"], check=True, timeout=5)
             subprocess.run(["xdotool", "windowfocus", visible(), "key", "ctrl+w"], check=True)
             wait_until(lambda: not visible())
+            click("Diagnostics")
+            window = wait_until(visible)
+            time.sleep(0.35)
+            # Pause the display. The menu should keep receiving live data.
+            press(906, 295)
+            cli("astral", "--state", desk, "append", "subject:project", "Updated draft")
+            cli("bucket", "--state", desk, "put", "Documents", "-", "--name", "draft.txt",
+                content="Second revision")
+            refresh()
+            wait_until(lambda: "Documents  ·  6/6 local" in layout())
+            frozen = copy_summary()
+            assert "10 / 10 local" in frozen and "1 post" in frozen, frozen
+            press(906, 295)
+            summary = copy_summary()
+            print(summary)
+            assert "2 posts" in summary and "11 / 11 local" in summary
+            assert not any(x in summary for x in ["studio-desk", "Documents", "subject:", "draft", str(desk)])
+            if output:
+                subprocess.run(["xdotool", "mousemove", "--window", window, "165", "450"], check=True)
+                time.sleep(3)
+                subprocess.run(["import", "-window", window, output + "-diagnostics.png"], check=True, timeout=5)
+                press(770, 159)
+                time.sleep(0.5)
+                subprocess.run(["import", "-window", window, output + "-astral.png"], check=True, timeout=5)
+                subprocess.run(["xdotool", "windowfocus", window, "key", "ctrl+d"], check=True)
+                time.sleep(0.3)
+            # Make just the disposable Astral API unavailable, then restore it.
+            socket = desk / "store/astral/control.sock"
+            hidden = socket.rename(socket.with_suffix(".hidden"))
+            try:
+                refresh()
+                wait_until(lambda: "studio-desk  ·  Needs attention" in layout())
+                assert "Astral  Unavailable" in copy_summary()
+            finally:
+                hidden.rename(socket)
+            refresh()
+            wait_until(lambda: "studio-desk  ·  Connected" in layout())
+            assert "Astral  Ready" in copy_summary()
+            subprocess.run(["xdotool", "windowfocus", window, "key", "ctrl+w"], check=True)
+            wait_until(lambda: not visible())
             Gio.bus_unown_name(watcher)
             wait_until(visible)
             services.clear()
@@ -104,7 +165,7 @@ def test():
             click("Quit Fabric Desktop")
             assert app.wait(timeout=5) == 0
             assert (desk / "store/control.sock").is_socket()
-            print("Passed late host, hidden start, bucket click, hide, reopen, panel restart and quit")
+            print("Passed late host, hidden start, bucket click, hide, reopen, diagnostics, pause, recovery, panel restart and quit")
         finally:
             stop(app)
 
@@ -114,7 +175,7 @@ if __name__ == "__main__":
         test()
     else:
         with tempfile.TemporaryDirectory() as temp:
-            env = dict(os.environ, GDK_BACKEND="x11", GSK_RENDERER="cairo", GTK_A11Y="none",
+            env = dict(os.environ, GDK_BACKEND="x11", GDK_SCALE="1", GDK_DPI_SCALE="1", GSK_RENDERER="cairo", GTK_A11Y="none",
                        G_DEBUG="fatal-criticals", XDG_RUNTIME_DIR=temp, XDG_CACHE_HOME=temp,
                        XDG_DATA_HOME=temp, XDG_CONFIG_HOME=temp)
             subprocess.run(["dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x960x24 -noreset", sys.executable,

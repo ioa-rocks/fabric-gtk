@@ -17,3 +17,12 @@
 .hero .signal { font-size: 0.95em; font-weight: 650; color: #8ff4cd; }
 .hero .detail { color: #d3eee9; }
 .entry-row .caption { opacity: 0.76; font-size: 0.92em; }
+.probe { padding: 14px 16px; font-weight: normal; }
+.probe:hover { background-color: mix(@card_bg_color, @accent_bg_color, 0.08); }
+.probe .caption, .change .caption { font-size: 0.93em; }
+.numeric { font-feature-settings: "tnum"; }
+.change { padding: 11px 16px; }
+.mesh-tag { color: mix(#3986dc, @window_fg_color, 0.28); }
+.vault-tag { color: @success_color; }
+.astral-tag { color: mix(#986ada, @window_fg_color, 0.28); }
+.probe .dim-label, .change .dim-label { opacity: 0.8; }

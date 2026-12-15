@@ -1,9 +1,13 @@
+mod diagnostics;
+pub(crate) use diagnostics::DiagnosticsView;
 mod artwork;
+mod astral;
 mod network;
 mod vault;
 pub use artwork::mark;
 
 use crate::{
+    diagnostics::Service,
     login,
     monitor::{Event, Health, Reply},
     panel::{Page, Panel},
@@ -135,7 +139,24 @@ fn unavailable(p: &Panel, body: &Box, name: &str, reason: &str) {
     append(body, &row);
 }
 
-fn service<'a, T>(p: &Panel, body: &Box, name: &str, reply: &'a Option<Reply<T>>) -> Option<&'a T> {
+fn service<'a, T>(
+    p: &Panel,
+    body: &Box,
+    kind: Service,
+    reply: &'a Option<Reply<T>>,
+) -> Option<&'a T> {
+    let name = kind.name();
+    if p.data.disabled(kind) {
+        append(
+            body,
+            &entry(
+                "system-shutdown-symbolic",
+                &format!("{name} disabled"),
+                "Off for this circle",
+            ),
+        );
+        return None;
+    }
     match reply {
         None => append(
             body,
@@ -150,38 +171,10 @@ fn service<'a, T>(p: &Panel, body: &Box, name: &str, reply: &'a Option<Reply<T>>
 pub fn render(p: &Panel, body: &Box) {
     match &p.page {
         Page::Preferences => preferences(p, body),
-        Page::Astral => astral(p, body),
+        Page::Astral => astral::show(p, body),
         Page::Vault => vault::list(p, body, false),
         Page::Bucket(id) => vault::detail(p, body, id),
         _ => network::show(p, body),
-    }
-}
-
-fn astral(p: &Panel, body: &Box) {
-    let Some(a) = service(p, body, "Astral", &p.data.astral) else {
-        return;
-    };
-    let group = section(body, "Outbox", None);
-    fact(&group, "Queued", a.outbox);
-    fact(&group, "Failed", a.outbox_failed);
-    let subjects = section(body, "Hosted subjects", None);
-    if a.hosted.is_empty() {
-        append(
-            &subjects,
-            &entry("network-server-symbolic", "No hosted subjects", ""),
-        );
-    }
-    for s in &a.hosted {
-        let row = entry(
-            "network-server-symbolic",
-            &s.name,
-            &format!("{} delivery   ·   {} calls", s.delivery, s.calls),
-        );
-        if s.draining {
-            badge(&row, "Draining", "warning");
-        }
-        badge(&row, &format!("{} pending", s.pending), "neutral");
-        append(&subjects, &row);
     }
 }
 

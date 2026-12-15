@@ -20,8 +20,10 @@ cargo build --locked
 ```
 
 The Python 3 demo starts two temporary Rust nodes on loopback with TUN off.
-It adds a third offline device, three buckets, a Documents folder and an
-Astral queue. Choose **Quit Fabric Desktop** or press **Ctrl+Q** to stop
+It adds a third offline device, three buckets, a Documents folder, a
+second Photography replica, an Astral queue and two boards. Open
+**Diagnostics** and run the example command printed by the demo in a
+second terminal. Press **Ctrl+R** to see the post count change. Choose **Quit Fabric Desktop** or press **Ctrl+Q** to stop
 the demo and remove its temporary workspace. The demo uses a separate
 application ID and disables login startup. Keep any files you want to
 save outside the demo folder.
@@ -55,6 +57,32 @@ This first version monitors one circle at a time. Use the CLI to administer
 the node, sign changes or edit bucket subscriptions. The UI opens no keys
 and requires no additional service, browser or HTTP listener.
 
+## Diagnostics
+
+Choose **Diagnostics** from the panel menu or press **Ctrl+D** in the
+window. Each card shows when the local API last answered or failed and
+how long the query took. **Ready** means the API responded. Check the
+counts and the service page for work that still needs attention.
+
+![Service checks and recent changes on the demo network](docs/diagnostics.png)
+
+- **Ctrl+R** checks all three services. Click a card to inspect that service.
+- **Recent changes** keeps the latest 100 observed changes in memory for
+  this session. Filter by service or pause the display while the menu and
+  collector keep running. Resume to catch up. Short events between polls
+  may be missed. Times are local observation times.
+- **Copy summary** copies the displayed check times, response times,
+  service states and counts. It omits names, IDs, paths, error text and
+  history. The on-screen view can show private names and errors.
+- **Devices** shows the active TUN interface and DNS suffix when reported.
+  [Bucket details](docs/replicas.png) shows local participation, storage,
+  cache limits and timestamped peer reports. An online peer can have an
+  old report. Check the file separately before relying on a second copy.
+- [Astral](docs/astral.png) separates local boards from queues. It shows
+  local post counts, queued and failed sends, and known remote hosts with
+  pinning and connection state. A route alone cannot tell us what a remote
+  journal contains. The panel never reads posts or advances a cursor.
+
 ## Development
 
 `src/monitor.rs` polls the three Unix sockets on a Tokio worker via the
@@ -72,8 +100,10 @@ python3 tests/indicator.py
 ```
 
 The last test needs both debug binaries, Python GObject bindings, a D-Bus
-session launcher, Xvfb, xauth and xdotool. It starts a private session
+session launcher, Xvfb, xauth, xdotool and xclip. It starts a private session
 and display, registers a test watcher and activates the real menu over D-Bus.
-Set `FABRIC_PREVIEW` to an absolute output prefix to capture the overview
-and bucket details with ImageMagick. This test does not exercise GNOME
+It checks paused display, manual refresh, clipboard contents and recovery
+after temporarily hiding the demo Astral socket. Set `FABRIC_PREVIEW` to an
+absolute output prefix to capture the overview, bucket details, diagnostics
+and Astral pages with ImageMagick. This test does not exercise GNOME
 Shell rendering or Wayland focus policy.

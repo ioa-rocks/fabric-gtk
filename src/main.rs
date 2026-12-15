@@ -1,3 +1,4 @@
+mod diagnostics;
 mod indicator;
 mod login;
 mod monitor;

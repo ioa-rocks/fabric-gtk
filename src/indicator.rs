@@ -1,5 +1,6 @@
 //! GTK-free menu model. The desktop hosts the menu over the session bus.
 use crate::{
+    diagnostics::Service,
     monitor::{Event, Health, Refresh, Snapshot, problem},
     panel::Page,
 };
@@ -28,6 +29,10 @@ impl From<&Snapshot> for Menu {
             title,
             ..Self::default()
         };
+        if s.disabled(Service::Vault) {
+            menu.vault = "Vault disabled".into();
+            return menu;
+        }
         menu.vault = match &s.buckets {
             None => "Checking Vault…".into(),
             Some(Err(_)) => "Vault unavailable".into(),
@@ -103,6 +108,7 @@ impl ksni::Tray for Indicator {
             Self::item(&self.model.vault, Page::Vault),
             MenuItem::Separator,
             Self::item("Open Fabric", Page::Overview),
+            Self::item("Diagnostics", Page::Diagnostics),
             Self::item("Preferences", Page::Preferences),
             StandardItem {
                 label: "Quit Fabric Desktop".into(),

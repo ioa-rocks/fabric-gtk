@@ -1,4 +1,5 @@
 use crate::{
+    diagnostics::{Diagnostics, Service},
     indicator::Menu,
     monitor::{self, Event, Refresh, Snapshot},
     views,
@@ -21,15 +22,21 @@ pub enum Page {
     Vault,
     Bucket(String),
     Astral,
+    Diagnostics,
     Preferences,
 }
 
-const NAV: [(Page, &str, &str); 6] = [
+const NAV: [(Page, &str, &str); 7] = [
     (Page::Overview, "Overview", "view-grid-symbolic"),
     (Page::Devices, "Devices", "computer-symbolic"),
     (Page::Circles, "Circles", "system-users-symbolic"),
     (Page::Vault, "Vault", "folder-symbolic"),
     (Page::Astral, "Astral", "network-server-symbolic"),
+    (
+        Page::Diagnostics,
+        "Diagnostics",
+        "document-open-recent-symbolic",
+    ),
     (
         Page::Preferences,
         "Preferences",
@@ -43,6 +50,8 @@ pub struct Panel {
     pub refresh: Refresh,
     pub data: Snapshot,
     pub page: Page,
+    diagnostics: Diagnostics,
+    inspector: Option<views::DiagnosticsView>,
     pub host: bool,
     pub overlay: adw::ToastOverlay,
     window: adw::ApplicationWindow,
@@ -57,6 +66,18 @@ pub fn start(app: &adw::Application, client: Client) {
     let (events, receiver) = async_channel::unbounded();
     let (menu, updates) = watch::channel(Menu::from(&Snapshot::default()));
     let refresh = monitor::start(client.clone(), events.clone(), updates);
+    let action = gtk::gio::SimpleAction::new("diagnostics", None);
+    let tx = events.clone();
+    action.connect_activate(move |_, _| {
+        let _ = tx.try_send(Event::Open(Page::Diagnostics, None));
+    });
+    app.add_action(&action);
+    app.set_accels_for_action("app.diagnostics", &["<primary>d"]);
+    let reload = gtk::gio::SimpleAction::new("refresh", None);
+    let trigger = refresh.clone();
+    reload.connect_activate(move |_, _| trigger.now());
+    app.add_action(&reload);
+    app.set_accels_for_action("app.refresh", &["<primary>r"]);
     let mut panel = Panel::new(app, client, events, refresh);
     let tx = panel.events.clone();
     panel.window.connect_map(move |_| {
@@ -98,6 +119,16 @@ pub fn start(app: &adw::Application, client: Client) {
                     }
                     if panel.page == Page::Preferences {
                         panel.draw();
+                    }
+                }
+                Event::Filter(filter) => {
+                    if let Some(view) = &mut panel.inspector {
+                        view.filter(filter, &panel.diagnostics);
+                    }
+                }
+                Event::Pause(paused) => {
+                    if let Some(view) = &mut panel.inspector {
+                        view.pause(paused, &panel.diagnostics);
                     }
                 }
                 other => {
@@ -199,6 +230,7 @@ impl Panel {
         });
         header.pack_start(&back);
         let menu = gtk::gio::Menu::new();
+        menu.append(Some("Diagnostics"), Some("app.diagnostics"));
         menu.append(Some("Quit Fabric Desktop"), Some("app.quit"));
         let more = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -206,9 +238,8 @@ impl Panel {
             .menu_model(&menu)
             .build();
         header.pack_end(&more);
-        let reload = icon_button("view-refresh-symbolic", "Refresh services");
-        let trigger = refresh.clone();
-        reload.connect_clicked(move |_| trigger.now());
+        let reload = icon_button("view-refresh-symbolic", "Refresh services (Ctrl+R)");
+        reload.set_action_name(Some("app.refresh"));
         header.pack_end(&reload);
         layout.add_top_bar(&header);
         let scroll = gtk::ScrolledWindow::builder()
@@ -226,6 +257,8 @@ impl Panel {
             events,
             refresh,
             data: Snapshot::default(),
+            diagnostics: Diagnostics::default(),
+            inspector: None,
             page: Page::Overview,
             host: false,
             overlay,
@@ -241,32 +274,59 @@ impl Panel {
     // Keep focus and scroll on unrelated service updates.
     fn apply(&mut self, event: Event) -> bool {
         let old = self.data.health();
-        let redraw = match event {
-            Event::Node(node) => {
+        let (service, elapsed, redraw) = match event {
+            Event::Node(node, elapsed) => {
+                let node = *node;
                 let should_refresh = match (&self.page, self.data.online(), &node) {
-                    (Page::Preferences | Page::Astral, _, _) => false,
+                    (Page::Preferences, _, _) => false,
+                    (Page::Astral, Some(prev), Ok(next)) => {
+                        prev.astral != next.astral
+                            || prev
+                                .members
+                                .iter()
+                                .map(|m| (&m.peer, &m.name, m.links.is_empty()))
+                                .ne(next
+                                    .members
+                                    .iter()
+                                    .map(|m| (&m.peer, &m.name, m.links.is_empty())))
+                    }
                     (Page::Bucket(_) | Page::Vault, Some(prev), Ok(next)) => {
                         prev.downloads != next.downloads || prev.vault != next.vault
                     }
                     _ => self.data.node.as_ref() != Some(&node),
                 };
                 self.data.node = Some(node);
-                should_refresh
+                (Service::Fabric, elapsed, should_refresh)
             }
-            Event::Buckets(items) => {
+            Event::Buckets(items, elapsed) => {
                 let changed = self.data.buckets.as_ref() != Some(&items);
                 self.data.buckets = Some(items);
-                changed && matches!(self.page, Page::Overview | Page::Vault | Page::Bucket(_))
+                (
+                    Service::Vault,
+                    elapsed,
+                    changed && matches!(self.page, Page::Overview | Page::Vault | Page::Bucket(_)),
+                )
             }
-            Event::Astral(astral) => {
+            Event::Astral(astral, elapsed) => {
                 let changed = self.data.astral.as_ref() != Some(&astral);
                 self.data.astral = Some(astral);
-                changed && matches!(self.page, Page::Astral | Page::Overview)
+                (
+                    Service::Astral,
+                    elapsed,
+                    changed && matches!(self.page, Page::Astral | Page::Overview),
+                )
             }
             _ => unreachable!(),
         };
         if old != self.data.health() {
             self.update_status();
+        }
+        self.diagnostics.record(&self.data, service, elapsed);
+        if let Some(view) = &mut self.inspector {
+            if self.window.is_visible() {
+                view.update(&self.diagnostics);
+            }
+            return false;
         }
         redraw
     }
@@ -282,7 +342,7 @@ impl Panel {
         &self.page == page || (matches!(self.page, Page::Bucket(_)) && *page == Page::Vault)
     }
 
-    fn draw(&self) {
+    fn draw(&mut self) {
         self.update_status();
         let bucket = matches!(self.page, Page::Bucket(_));
         self.back.set_visible(bucket);
@@ -298,7 +358,12 @@ impl Panel {
         let body = gtk::Box::new(Vertical, 0);
         body.add_css_class("body");
         body.set_valign(Align::Start);
-        views::render(self, &body);
+        self.inspector = if self.page == Page::Diagnostics {
+            Some(views::DiagnosticsView::new(self, &body, &self.diagnostics))
+        } else {
+            views::render(self, &body);
+            None
+        };
         let clamp = adw::Clamp::builder()
             .maximum_size(840)
             .tightening_threshold(750)

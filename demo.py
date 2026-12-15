@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run two loopback nodes with disposable state until Fabric Desktop quits."""
+import json
 import os
 import secrets
+import shlex
 import subprocess
 import tempfile
 import time
@@ -71,12 +73,26 @@ def lab():
                 cli("bucket", "--state", desk, "put", name, "-", "--name", f"notes-{n}.txt",
                     content=f"Sample file {n} in {name}")
         cli("bucket", "--state", desk, "place", "Documents", "folder", root / "Documents")
+        laptop = root / "laptop"
+        for _ in range(100):
+            catalog = json.loads(cli("bucket", "--state", laptop, "list"))
+            if any(b["name"] == "Photography" for b in catalog):
+                break
+            time.sleep(0.1)
+        cli("bucket", "--state", laptop, "place", "Photography", "full")
         cli("astral", "--state", desk, "subject", "subject:queues/jobs", "--delivery", "shared")
+        cli("astral", "--state", desk, "subject", "subject:project", "--delivery", "board")
+        cli("astral", "--state", desk, "append", "subject:project", "First draft", "--kind", "message")
+        cli("astral", "--state", root / "laptop", "subject", "subject:review", "--delivery", "board")
+        cli("astral", "--state", desk, "host", "subject:review", "laptop")
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), FABRIC_DEMO="1")
         yield desk, env
 
 
 if __name__ == "__main__":
     with lab() as (desk, env):
+        print("To add a post while watching Diagnostics, run in another terminal:")
+        print(shlex.join([str(NODE), "astral", "--state", str(desk), "append",
+                          "subject:project", "Another draft", "--kind", "message"]))
         print("Choose Quit Fabric Desktop or Ctrl+Q to end the demo.", flush=True)
         subprocess.run([APP, "--state", desk], env=env, check=True)

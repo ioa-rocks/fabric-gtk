@@ -1,9 +1,9 @@
 //! Socket work and StatusNotifier run off the GTK thread. Each service has
 //! its own timeout and polling loop so a large Vault cannot stall the mesh.
-use crate::{indicator, panel::Page};
+use crate::{diagnostics::Service, indicator, panel::Page};
 use async_channel::Sender;
 use fabric_client::{Astral, Bucket, Client, Node};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 pub type Reply<T> = Result<T, String>;
@@ -16,9 +16,11 @@ pub struct Snapshot {
 }
 
 pub enum Event {
-    Node(Reply<Node>),
-    Buckets(Reply<Vec<Bucket>>),
-    Astral(Reply<Astral>),
+    Node(Box<Reply<Node>>, Duration),
+    Buckets(Reply<Vec<Bucket>>, Duration),
+    Astral(Reply<Astral>, Duration),
+    Filter(Option<Service>),
+    Pause(bool),
     Host(bool),
     Mapped,
     Open(Page, Option<String>),
@@ -65,6 +67,14 @@ impl Snapshot {
     pub fn online(&self) -> Option<&Node> {
         self.node.as_ref()?.as_ref().ok()
     }
+    pub fn disabled(&self, service: Service) -> bool {
+        self.online().is_some_and(|n| match service {
+            Service::Fabric => false,
+            Service::Vault => !n.vault,
+            Service::Astral => n.astral == Some(false),
+        })
+    }
+
     pub fn downloads(&self, b: &Bucket) -> bool {
         self.online()
             .is_some_and(|node| node.downloads.contains(&b.id))
@@ -75,12 +85,22 @@ impl Snapshot {
             Some(Err(_)) => return Health::Offline,
             Some(Ok(n)) => n,
         };
-        if node.pending_admissions > 0
-            || (node.vault && matches!(&self.buckets, Some(Err(_))))
-            || matches!(&self.astral, Some(Err(_)))
+        let vault_issue = node.vault
+            && match &self.buckets {
+                Some(Ok(b)) => b.iter().any(|b| problem(b).is_some()),
+                Some(Err(_)) => true,
+                None => false,
+            };
+        let astral_issue = !self.disabled(Service::Astral)
+            && match &self.astral {
+                Some(Ok(a)) => a.outbox_failed > 0,
+                Some(Err(_)) => true,
+                None => false,
+            };
+        if vault_issue
+            || astral_issue
+            || node.pending_admissions > 0
             || node.members.iter().any(|m| m.expires_soon || m.ip_conflict)
-            || matches!(&self.buckets, Some(Ok(items)) if items.iter().any(|b| problem(b).is_some()))
-            || matches!(&self.astral, Some(Ok(a)) if a.outbox_failed > 0)
         {
             Health::Attention
         } else if !node.downloads.is_empty() {
@@ -117,7 +137,13 @@ pub fn start(
                 let tray = indicator::serve(events.clone(), trigger.clone(), menu);
                 tokio::join!(
                     tray,
-                    poll(&trigger, &events, 3, || client.status(), Event::Node),
+                    poll(
+                        &trigger,
+                        &events,
+                        3,
+                        || client.status(),
+                        |n, t| Event::Node(Box::new(n), t)
+                    ),
                     poll(&trigger, &events, 15, || client.buckets(), Event::Buckets),
                     poll(&trigger, &events, 8, || client.astral(), Event::Astral),
                 );
@@ -131,12 +157,13 @@ async fn poll<T, E: std::fmt::Display, F: Future<Output = Result<T, E>>>(
     events: &Sender<Event>,
     seconds: u64,
     query: impl Fn() -> F,
-    update: impl Fn(Reply<T>) -> Event,
+    update: impl Fn(Reply<T>, Duration) -> Event,
 ) {
     let mut manual = refresh.0.subscribe();
     loop {
+        let start = Instant::now();
         let result = query().await.map_err(|e| e.to_string());
-        if events.send(update(result)).await.is_err() {
+        if events.send(update(result, start.elapsed())).await.is_err() {
             return;
         }
         tokio::select! {

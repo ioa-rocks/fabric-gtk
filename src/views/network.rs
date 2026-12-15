@@ -2,7 +2,7 @@ use super::*;
 use fabric_client::Node;
 
 pub(super) fn show(p: &Panel, body: &Box) {
-    let Some(node) = service(p, body, "Fabric", &p.data.node) else {
+    let Some(node) = service(p, body, Service::Fabric, &p.data.node) else {
         body.append(&link(p, "View connection settings", Page::Preferences));
         return;
     };
@@ -18,6 +18,9 @@ pub(super) fn show(p: &Panel, body: &Box) {
             }
             vault::list(p, body, true);
             devices(p, body, node, true);
+            if p.data.disabled(Service::Astral) {
+                return;
+            }
             if let Some(Err(e)) = &p.data.astral {
                 unavailable(p, body, "Astral", e);
             }
@@ -36,8 +39,16 @@ pub(super) fn show(p: &Panel, body: &Box) {
             append(&group, &entry("computer-symbolic", &node.name, &node.agent));
             fact(&group, "Peer ID", &node.local);
             fact(&group, "Overlay address", &node.ip);
-            fact(&group, "TUN", on_off(node.overlay));
-            fact(&group, "DNS", on_off(node.dns));
+            fact(
+                &group,
+                "TUN",
+                node.interface.as_deref().unwrap_or(on_off(node.overlay)),
+            );
+            fact(
+                &group,
+                "DNS",
+                node.dns_suffix.as_deref().unwrap_or(on_off(node.dns)),
+            );
             fact(&group, "Reachability", &node.nat);
             devices(p, body, node, false);
         }
