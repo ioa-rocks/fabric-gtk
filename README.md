@@ -9,11 +9,16 @@ one, the window opens normally. No Fabric Shell extension is required.
 
 ## Try it
 
-Keep `fabric-gtk` and `fabric-rs` as sibling checkouts. Build with Rust
+Keep `fabric-gtk` and [`fabric-rs`](https://github.com/ioa-rocks/fabric-rs)
+as sibling checkouts. Cargo uses the local client crate from the node.
+Build with Rust
 1.93 or newer, pkg-config, GTK 4.14+ and libadwaita 1.5+ development files.
 On Ubuntu the development packages are `libgtk-4-dev` and `libadwaita-1-dev`.
 
 ```sh
+git clone https://github.com/ioa-rocks/fabric-rs.git
+git clone https://github.com/ioa-rocks/fabric-gtk.git
+cd fabric-gtk
 cargo build --manifest-path ../fabric-rs/Cargo.toml --locked
 cargo build --locked
 ./demo.py
@@ -27,6 +32,11 @@ second terminal. Press **Ctrl+R** to see the post count change. Choose **Quit Fa
 the demo and remove its temporary workspace. The demo uses a separate
 application ID and disables login startup. Keep any files you want to
 save outside the demo folder.
+
+The demo prefers the sibling debug build and falls back to `fabric-rs`
+on your PATH. Set `FABRIC_BIN=/usr/bin/fabric-rs` to select an installed
+node explicitly. With the `0.1.0-3` canary the demo uses shared queues
+in place of boards. Watch pending events change in Diagnostics.
 
 ## Monitor a real node
 
@@ -86,7 +96,8 @@ counts and the service page for work that still needs attention.
 ## Development
 
 `src/monitor.rs` polls the three Unix sockets on a Tokio worker via the
-sibling `fabric-client` crate. Fabric, Vault and Astral refresh independently
+[`fabric-client` crate](https://github.com/ioa-rocks/fabric-rs/tree/main/crates/fabric-client).
+Fabric, Vault and Astral refresh independently
 every 3, 15 and 8 seconds respectively. Opening the menu or pressing
 refresh requests fresh data. `src/indicator.rs` exports the menu.
 `src/panel.rs` receives events on GTK's main thread and coordinates

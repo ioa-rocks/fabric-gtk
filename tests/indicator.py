@@ -10,7 +10,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from demo import APP, cli, lab, stop
+from demo import APP, cli, lab, stop, supports_boards
 
 WATCHER = "org.kde.StatusNotifierWatcher"
 XML = """
@@ -76,6 +76,7 @@ def test():
                        check=True)
 
     with lab() as (desk, env):
+        boards = supports_boards()
         # Start before the panel. The app should remain reachable and register
         # when the desktop catches up.
         cmd = [APP, "--state", desk, "--background"]
@@ -128,11 +129,11 @@ def test():
             refresh()
             wait_until(lambda: "Documents  ·  6/6 local" in layout())
             frozen = copy_summary()
-            assert "10 / 10 local" in frozen and "1 post" in frozen, frozen
+            assert "10 / 10 local" in frozen and ("1 post" if boards else "0 boards") in frozen, frozen
             press(906, 295)
             summary = copy_summary()
             print(summary)
-            assert "2 posts" in summary and "11 / 11 local" in summary
+            assert ("2 posts" if boards else "0 boards") in summary and "11 / 11 local" in summary
             assert not any(x in summary for x in ["studio-desk", "Documents", "subject:", "draft", str(desk)])
             if output:
                 subprocess.run(["xdotool", "mousemove", "--window", window, "165", "450"], check=True)

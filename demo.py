@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -11,7 +12,9 @@ from contextlib import contextmanager, ExitStack
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-NODE = HERE.parent / "fabric-rs/target/debug/fabric-rs"
+DEV_NODE = HERE.parent / "fabric-rs/target/debug/fabric-rs"
+NODE = Path(os.getenv("FABRIC_BIN") or
+            (DEV_NODE if DEV_NODE.is_file() else shutil.which("fabric-rs") or DEV_NODE))
 APP = HERE / "target/debug/fabric-gtk"
 LISTEN = "/ip4/127.0.0.1/tcp/0"
 
@@ -29,6 +32,11 @@ def stop(process):
 def cli(*args, content=None):
     return subprocess.run([NODE, *args], input=content, text=True, check=True,
                           stdout=subprocess.PIPE, timeout=15).stdout.strip()
+
+
+def supports_boards():
+    # The first packaged canary supports queues only.
+    return "board" in cli("astral", "subject", "--help").split("possible values:")[-1]
 
 
 def start(stack, workspace):
@@ -81,9 +89,10 @@ def lab():
             time.sleep(0.1)
         cli("bucket", "--state", laptop, "place", "Photography", "full")
         cli("astral", "--state", desk, "subject", "subject:queues/jobs", "--delivery", "shared")
-        cli("astral", "--state", desk, "subject", "subject:project", "--delivery", "board")
+        delivery = "board" if supports_boards() else "shared"
+        cli("astral", "--state", desk, "subject", "subject:project", "--delivery", delivery)
         cli("astral", "--state", desk, "append", "subject:project", "First draft", "--kind", "message")
-        cli("astral", "--state", root / "laptop", "subject", "subject:review", "--delivery", "board")
+        cli("astral", "--state", root / "laptop", "subject", "subject:review", "--delivery", delivery)
         cli("astral", "--state", desk, "host", "subject:review", "laptop")
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), FABRIC_DEMO="1")
         yield desk, env
@@ -91,7 +100,7 @@ def lab():
 
 if __name__ == "__main__":
     with lab() as (desk, env):
-        print("To add a post while watching Diagnostics, run in another terminal:")
+        print("To add an event while watching Diagnostics, run in another terminal:")
         print(shlex.join([str(NODE), "astral", "--state", str(desk), "append",
                           "subject:project", "Another draft", "--kind", "message"]))
         print("Choose Quit Fabric Desktop or Ctrl+Q to end the demo.", flush=True)
