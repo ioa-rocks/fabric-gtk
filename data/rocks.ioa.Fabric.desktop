@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fabric Desktop
+Comment=Monitor Fabric devices, Vault buckets and Astral queues
+Exec=/usr/bin/fabric-gtk
+Icon=rocks.ioa.Fabric
+Categories=Network;Monitor;
+Terminal=false

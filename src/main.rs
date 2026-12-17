@@ -13,8 +13,13 @@ use std::path::PathBuf;
 
 const APP_ID: &str = "rocks.ioa.Fabric";
 
+const VERSION: &str = match option_env!("FABRIC_GTK_BUILD") {
+    Some(build) => build,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Parser)]
-#[command(version, about = "Fabric desktop and panel indicator")]
+#[command(version = VERSION, about = "Fabric desktop and panel indicator")]
 struct Options {
     /// Rust Fabric workspace (defaults to the fabric-rs directory under XDG_DATA_HOME).
     #[arg(long, env = "FABRIC_STATE")]

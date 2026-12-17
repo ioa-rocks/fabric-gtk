@@ -51,16 +51,13 @@ target/release/fabric-gtk --version
 exec_path=$(printf '%s' "$bin" | sed 's/["$`\\]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
 stage=$(mktemp -d)
 trap 'rm -f -- "$stage/$id.desktop" "$stage/receipt"; rmdir -- "$stage"' EXIT
-cat > "$stage/$id.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Fabric Desktop
-Comment=Monitor Fabric devices, Vault buckets and Astral queues
-Exec="$exec_path"
-Icon=$id
-Categories=Network;Monitor;
-Terminal=false
-EOF
+while IFS= read -r line; do
+    if [[ $line == Exec=* ]]; then
+        printf 'Exec="%s"\n' "$exec_path"
+    else
+        printf '%s\n' "$line"
+    fi
+done < "data/$id.desktop" > "$stage/$id.desktop"
 if command -v desktop-file-validate >/dev/null; then
     desktop-file-validate "$stage/$id.desktop"
 fi

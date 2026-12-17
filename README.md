@@ -15,7 +15,35 @@ For a new node, follow the [circle setup](https://github.com/ioa-rocks/fabric-rs
 and start it with `fabric-rs up --state "$workspace"`. To try the UI without joining a real
 circle, [run the demo](#try-the-demo).
 
-### Prerequisites
+### Install with APT
+
+On Ubuntu 24.04 or 26.04 amd64, follow the [signed canary setup](https://apt.ioa.rocks/dists/install.html)
+once. If you already use that canary, skip the node setup. Its original
+APT preferences allow only `fabric-rs`. Add the desktop package on this
+machine with the commands below. Keep dedicated gate channels unchanged.
+
+```sh
+printf '%s
+' 'Package: fabric-gtk' 'Pin: origin "apt.ioa.rocks"' 'Pin-Priority: 500' | sudo tee /etc/apt/preferences.d/fabric-gtk.pref >/dev/null
+sudo apt update
+sudo apt install fabric-gtk
+/usr/bin/fabric-gtk --version
+```
+
+Open **Fabric Desktop** from Applications or use
+`/usr/bin/fabric-gtk --state /path/to/workspace`. The package suggests
+`fabric-rs` so a manually installed node can keep running. Installation
+leaves your services, keys and login settings alone. A per-user launcher
+takes precedence over the packaged one. If switching from `./install.sh`,
+disable login startup, quit and run `./install.sh --uninstall` first.
+
+Update with `sudo apt update && sudo apt install --only-upgrade fabric-gtk`.
+Quit and relaunch the app after updating. To uninstall, turn off **Start at
+login**, quit and run `sudo apt remove fabric-gtk`. Remove
+`/etc/apt/preferences.d/fabric-gtk.pref` if you want to restore the
+node-only package selection.
+
+### Build from source
 
 Use Rust and Cargo 1.93 or newer, Git, a C toolchain, pkg-config, GTK 4.14+
 and libadwaita 1.5+ development files. On Ubuntu 24.04 and 26.04, install
@@ -31,7 +59,7 @@ old, install [stable Rust](https://www.rust-lang.org/tools/install).
 Cargo fetches a pinned copy of the Fabric client library on the first build.
 Only the desktop checkout is required.
 
-### Install for your user
+### Install from source for your user
 
 ```sh
 git clone https://github.com/ioa-rocks/fabric-gtk.git
@@ -68,6 +96,23 @@ install -Dm755 target/release/fabric-gtk "$HOME/.local/bin/fabric-gtk"
 To remove a manual install, disable login startup, quit and remove
 `~/.local/bin/fabric-gtk`.
 
+### Build a Debian package
+
+With the source prerequisites above, install `dpkg-dev`, `binutils`
+and `desktop-file-utils`. In a clean Git checkout, choose an unused
+Debian version and run
+
+```sh
+scripts/apt/build.sh 0.1.0-1
+deb=target/deb/fabric-gtk_0.1.0-1_$(dpkg --print-architecture).deb
+dpkg-deb --info "$deb"
+```
+
+The script builds for the host architecture, records the source revision
+in `--version` and derives runtime dependencies from the executable.
+Build on the oldest supported system or verify the package on that
+system before publishing. Building installs nothing.
+
 ## Try the demo
 
 From the desktop checkout, use Python 3 and an installed `fabric-rs` on
@@ -97,10 +142,11 @@ in place of boards. Watch pending events change in Diagnostics.
 ## Monitor a real node
 
 ```sh
-# Default workspace
-"$HOME/.local/bin/fabric-gtk"
+# Use /usr/bin/fabric-gtk for APT or ~/.local/bin/fabric-gtk for a user build
+bin=/usr/bin/fabric-gtk
+"$bin"
 # For a different workspace, quit the first instance and supply its directory
-"$HOME/.local/bin/fabric-gtk" --state /path/to/workspace
+"$bin" --state /path/to/workspace
 ```
 
 Use the same workspace and Unix user as `fabric-rs up`. The app also reads
