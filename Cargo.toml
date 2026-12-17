@@ -12,7 +12,7 @@ ksni = "0.3.9"
 tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
 async-channel = "2"
 clap = { version = "4", features = ["derive", "env"] }
-fabric-client = { path = "../fabric-rs/crates/fabric-client" }
+fabric-client = { git = "https://github.com/ioa-rocks/fabric-rs.git", rev = "1441b893c9aaa840de830530c85cb712df7a8ad2" }
 
 [profile.dev]
 debug = 0

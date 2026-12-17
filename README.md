@@ -7,19 +7,75 @@ one, the window opens normally. No Fabric Shell extension is required.
 
 ![Fabric overview on a disposable two-node network](docs/overview.png)
 
-## Try it
+## Install on Linux
 
-Keep `fabric-gtk` and [`fabric-rs`](https://github.com/ioa-rocks/fabric-rs)
-as sibling checkouts. Cargo uses the local client crate from the node.
-Build with Rust
-1.93 or newer, pkg-config, GTK 4.14+ and libadwaita 1.5+ development files.
-On Ubuntu the development packages are `libgtk-4-dev` and `libadwaita-1-dev`.
+Fabric Desktop monitors a running [Rust Fabric node](https://github.com/ioa-rocks/fabric-rs).
+If you already use `fabric-rs`, install the desktop as the same user.
+For a new node, follow the [circle setup](https://github.com/ioa-rocks/fabric-rs/blob/main/docs/circles.md)
+and start it with `fabric-rs up --state "$workspace"`. To try the UI without joining a real
+circle, [run the demo](#try-the-demo).
+
+### Prerequisites
+
+Use Rust and Cargo 1.93 or newer, Git, a C toolchain, pkg-config, GTK 4.14+
+and libadwaita 1.5+ development files. On Ubuntu 24.04 and 26.04, install
+the system dependencies with these commands.
 
 ```sh
-git clone https://github.com/ioa-rocks/fabric-rs.git
+sudo apt update
+sudo apt install git build-essential pkg-config libgtk-4-dev libadwaita-1-dev
+```
+
+Check `rustc --version` and `cargo --version`. If either is missing or too
+old, install [stable Rust](https://www.rust-lang.org/tools/install).
+Cargo fetches a pinned copy of the Fabric client library on the first build.
+Only the desktop checkout is required.
+
+### Install for your user
+
+```sh
 git clone https://github.com/ioa-rocks/fabric-gtk.git
 cd fabric-gtk
-cargo build --manifest-path ../fabric-rs/Cargo.toml --locked
+./install.sh
+```
+
+Run the installer without sudo. It builds a release binary, installs it
+at `~/.local/bin/fabric-gtk` and adds **Fabric Desktop** to Applications
+with a launcher and icon under `$XDG_DATA_HOME` (default `~/.local/share`).
+Open it from Applications or run `~/.local/bin/fabric-gtk`. No node,
+service, circle or login settings are changed.
+
+**Update** from the same checkout with `git pull --ff-only && ./install.sh`.
+Quit the old window with **Ctrl+Q** and relaunch to use the new build.
+
+**Uninstall** by turning off **Preferences → Start at login** if enabled,
+quitting the app and running `./install.sh --uninstall` in the checkout.
+The installer checks its saved hashes before updating or removing files
+and stops if it finds an unrelated or edited installation.
+
+### Manual binary install
+
+For a command-line launch without a menu entry, use the same prerequisites
+and run these commands from a fresh `fabric-gtk` checkout instead of
+`./install.sh`. Choose one installation method per location.
+
+```sh
+cargo build --locked --release
+install -Dm755 target/release/fabric-gtk "$HOME/.local/bin/fabric-gtk"
+"$HOME/.local/bin/fabric-gtk" --version
+```
+
+To remove a manual install, disable login startup, quit and remove
+`~/.local/bin/fabric-gtk`.
+
+## Try the demo
+
+From the desktop checkout, use Python 3 and an installed `fabric-rs` on
+your PATH. If you need a demo node binary, build it next to the desktop
+checkout with `git clone https://github.com/ioa-rocks/fabric-rs.git ../fabric-rs`
+and `cargo build --manifest-path ../fabric-rs/Cargo.toml --locked`.
+
+```sh
 cargo build --locked
 ./demo.py
 ```
@@ -41,7 +97,10 @@ in place of boards. Watch pending events change in Diagnostics.
 ## Monitor a real node
 
 ```sh
-./target/debug/fabric-gtk --state "$workspace"
+# Default workspace
+"$HOME/.local/bin/fabric-gtk"
+# For a different workspace, quit the first instance and supply its directory
+"$HOME/.local/bin/fabric-gtk" --state /path/to/workspace
 ```
 
 Use the same workspace and Unix user as `fabric-rs up`. The app also reads
@@ -107,11 +166,15 @@ navigation. Page construction lives under `src/views/`.
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+./tests/install.sh
+cargo build --locked
 python3 tests/indicator.py
 ```
 
-The last test needs both debug binaries, Python GObject bindings, a D-Bus
-session launcher, Xvfb, xauth, xdotool and xclip. It starts a private session
+The installer test uses a temporary home and needs `desktop-file-validate`
+from `desktop-file-utils`. The indicator test needs the desktop debug
+binary, a Rust node, Python GObject bindings, a D-Bus session launcher,
+Xvfb, xauth, xdotool and xclip. It starts a private session
 and display, registers a test watcher and activates the real menu over D-Bus.
 It checks paused display, manual refresh, clipboard contents and recovery
 after temporarily hiding the demo Astral socket. Set `FABRIC_PREVIEW` to an

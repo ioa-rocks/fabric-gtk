@@ -318,6 +318,7 @@ dependencies = [
 [[package]]
 name = "fabric-client"
 version = "0.1.0"
+source = "git+https://github.com/ioa-rocks/fabric-rs.git?rev=1441b893c9aaa840de830530c85cb712df7a8ad2#1441b893c9aaa840de830530c85cb712df7a8ad2"
 dependencies = [
  "anyhow",
  "http-body-util",
