@@ -23,8 +23,11 @@ APT preferences allow only `fabric-rs`. Add the desktop package on this
 machine with the commands below. Keep dedicated gate channels unchanged.
 
 ```sh
-printf '%s
-' 'Package: fabric-gtk' 'Pin: origin "apt.ioa.rocks"' 'Pin-Priority: 500' | sudo tee /etc/apt/preferences.d/fabric-gtk.pref >/dev/null
+sudo tee /etc/apt/preferences.d/fabric-gtk.pref >/dev/null <<'PREF'
+Package: fabric-gtk
+Pin: origin "apt.ioa.rocks"
+Pin-Priority: 500
+PREF
 sudo apt update
 sudo apt install fabric-gtk
 /usr/bin/fabric-gtk --version
