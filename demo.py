@@ -94,7 +94,9 @@ def lab():
         cli("astral", "--state", desk, "append", "subject:project", "First draft", "--kind", "message")
         cli("astral", "--state", root / "laptop", "subject", "subject:review", "--delivery", delivery)
         cli("astral", "--state", desk, "host", "subject:review", "laptop")
-        env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), FABRIC_DEMO="1")
+        # Gallery controls in this window must never alter the user's profile.
+        env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), FABRIC_DEMO="1",
+                   GALLERY_PROFILE=str(root / "gallery"))
         yield desk, env
 
 
