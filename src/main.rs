@@ -3,6 +3,7 @@ mod indicator;
 mod login;
 mod monitor;
 mod panel;
+mod services;
 mod views;
 
 use adw::prelude::*;

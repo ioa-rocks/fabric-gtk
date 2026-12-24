@@ -175,6 +175,56 @@ This first version monitors one circle at a time. Use the CLI to administer
 the node, sign changes or edit bucket subscriptions. The UI opens no keys
 and requires no additional service, browser or HTTP listener.
 
+## Services
+
+Choose **Services** from the panel menu or sidebar, or press **Ctrl+J**.
+The first section shows this node's Fabric, Vault and Astral checks.
+**Ctrl+R** requests fresh observations. Leave the page or hide the window
+to suspend optional polling. The ordinary tray monitor keeps running.
+
+### Watch other devices
+
+**Watch fleet** asks advertised Astral reporters for service counts and
+worker availability every six seconds while the page is visible. This is
+opt-in because each probe creates ordinary queue traffic. Use it in a
+trusted test circle. It requires Python 3.11 or newer and the experimental
+`aethera_examples.fleet` module from fabric-py on the Python search path.
+For a source checkout, launch the app with
+`PYTHONPATH=/path/to/fabric-py/src fabric-gtk`. Quit an existing instance
+first. Check the adapter independently with the same environment.
+
+```sh
+python3 -P -m aethera_examples.fleet show --json --state "$workspace/store/astral"
+```
+
+Each participating device must run its own configured reporter. The
+reader checks each reply signer against the advertised device key.
+Names are self-selected. Hover over a reporter for its full identity.
+Nodes without a reporter are outside this inventory. A missing service,
+a dormant worker and an unreachable reporter have different meanings.
+Counts expire after ten seconds and describe a sample. They make no
+reservation and say nothing about successful application requests.
+Remote rows offer no commands.
+
+### Start a local Gallery worker
+
+Use a change-aware Vault daemon and a Gallery binary with `services`
+support. The desktop looks for `ioa-gallery` beside its own executable,
+then on PATH. Set `FABRIC_GALLERY_BIN` to an absolute binary path to
+override that choice. The selected Fabric workspace and Gallery profile
+determine which workers appear. Set `GALLERY_PROFILE` to select a
+non-default profile.
+
+Select **Start** beside a source bucket. Check the full ID and confirm
+local storage of **unencrypted precise locations and previews**. The
+worker runs as a transient systemd user service and only processes
+originals already available here. It cannot publish a snapshot. Vault's
+own placement policy still applies. A deferred count means some inputs
+need another pass. **Stop** ends the managed worker and retains the
+index. Closing the desktop leaves workers running. The page polls the
+user manager every four seconds. Workers launched manually in a terminal
+are outside these controls.
+
 ## Diagnostics
 
 Choose **Diagnostics** from the panel menu or press **Ctrl+D** in the

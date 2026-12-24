@@ -16,6 +16,7 @@ pub struct Snapshot {
 }
 
 pub enum Event {
+    Services(crate::services::Update),
     Node(Box<Reply<Node>>, Duration),
     Buckets(Reply<Vec<Bucket>>, Duration),
     Astral(Reply<Astral>, Duration),

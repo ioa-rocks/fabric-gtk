@@ -1,4 +1,5 @@
 mod diagnostics;
+mod services;
 pub(crate) use diagnostics::DiagnosticsView;
 mod artwork;
 mod astral;
@@ -170,6 +171,7 @@ fn service<'a, T>(
 
 pub fn render(p: &Panel, body: &Box) {
     match &p.page {
+        Page::Services => services::show(p, body),
         Page::Preferences => preferences(p, body),
         Page::Astral => astral::show(p, body),
         Page::Vault => vault::list(p, body, false),

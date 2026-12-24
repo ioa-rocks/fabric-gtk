@@ -108,6 +108,7 @@ impl ksni::Tray for Indicator {
             Self::item(&self.model.vault, Page::Vault),
             MenuItem::Separator,
             Self::item("Open Fabric", Page::Overview),
+            Self::item("Services", Page::Services),
             Self::item("Diagnostics", Page::Diagnostics),
             Self::item("Preferences", Page::Preferences),
             StandardItem {

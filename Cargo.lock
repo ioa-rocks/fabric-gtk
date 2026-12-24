@@ -339,6 +339,7 @@ dependencies = [
  "gtk4",
  "ksni",
  "libadwaita",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

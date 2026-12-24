@@ -2,6 +2,7 @@ use crate::{
     diagnostics::{Diagnostics, Service},
     indicator::Menu,
     monitor::{self, Event, Refresh, Snapshot},
+    services::{Services, Update},
     views,
 };
 use adw::prelude::*;
@@ -22,15 +23,17 @@ pub enum Page {
     Vault,
     Bucket(String),
     Astral,
+    Services,
     Diagnostics,
     Preferences,
 }
 
-const NAV: [(Page, &str, &str); 7] = [
+const NAV: [(Page, &str, &str); 8] = [
     (Page::Overview, "Overview", "view-grid-symbolic"),
     (Page::Devices, "Devices", "computer-symbolic"),
     (Page::Circles, "Circles", "system-users-symbolic"),
     (Page::Vault, "Vault", "folder-symbolic"),
+    (Page::Services, "Services", "system-run-symbolic"),
     (Page::Astral, "Astral", "network-server-symbolic"),
     (
         Page::Diagnostics,
@@ -50,7 +53,8 @@ pub struct Panel {
     pub refresh: Refresh,
     pub data: Snapshot,
     pub page: Page,
-    diagnostics: Diagnostics,
+    pub diagnostics: Diagnostics,
+    pub services: Services,
     inspector: Option<views::DiagnosticsView>,
     pub host: bool,
     pub overlay: adw::ToastOverlay,
@@ -75,7 +79,26 @@ pub fn start(app: &adw::Application, client: Client) {
     app.set_accels_for_action("app.diagnostics", &["<primary>d"]);
     let reload = gtk::gio::SimpleAction::new("refresh", None);
     let trigger = refresh.clone();
-    reload.connect_activate(move |_, _| trigger.now());
+    let tx = events.clone();
+    reload.connect_activate(move |_, _| {
+        trigger.now();
+        let _ = tx.try_send(Event::Services(Update::Refresh));
+    });
+    let action = gtk::gio::SimpleAction::new("services", None);
+    let tx = events.clone();
+    action.connect_activate(move |_, _| {
+        let _ = tx.try_send(Event::Open(Page::Services, None));
+    });
+    app.add_action(&action);
+    app.set_accels_for_action("app.services", &["<primary>j"]);
+    let tx = events.clone();
+    glib::timeout_add_seconds_local(1, move || {
+        if tx.try_send(Event::Services(Update::Tick)).is_err() {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
     app.add_action(&reload);
     app.set_accels_for_action("app.refresh", &["<primary>r"]);
     let mut panel = Panel::new(app, client, events, refresh);
@@ -89,8 +112,30 @@ pub fn start(app: &adw::Application, client: Client) {
         let _hold = hold;
         while let Ok(event) = receiver.recv().await {
             match event {
+                Event::Services(update) => {
+                    if let Update::Changed(Err(message)) = &update {
+                        panel.overlay.add_toast(adw::Toast::new(message));
+                    }
+                    let visible = panel.page == Page::Services && panel.window.is_visible();
+                    if panel.services.update(
+                        update,
+                        visible,
+                        panel.client.workspace(),
+                        &panel.events,
+                    ) {
+                        panel.draw();
+                    }
+                }
                 Event::Open(page, token) => {
                     panel.page = page;
+                    if panel.page == Page::Services {
+                        panel.services.update(
+                            Update::Refresh,
+                            true,
+                            panel.client.workspace(),
+                            &panel.events,
+                        );
+                    }
                     // Move keyboard focus off the outgoing page before removing its widgets.
                     for (button, (item, _, _)) in panel.buttons.iter().zip(NAV) {
                         if panel.selected(&item) {
@@ -104,7 +149,17 @@ pub fn start(app: &adw::Application, client: Client) {
                     panel.draw();
                     panel.window.present();
                 }
-                Event::Mapped => panel.draw(),
+                Event::Mapped => {
+                    if panel.page == Page::Services {
+                        panel.services.update(
+                            Update::Tick,
+                            true,
+                            panel.client.workspace(),
+                            &panel.events,
+                        );
+                    }
+                    panel.draw()
+                }
                 Event::Quit => {
                     if let Some(app) = panel.window.application() {
                         app.quit();
@@ -258,6 +313,7 @@ impl Panel {
             refresh,
             data: Snapshot::default(),
             diagnostics: Diagnostics::default(),
+            services: Services::default(),
             inspector: None,
             page: Page::Overview,
             host: false,
@@ -279,6 +335,7 @@ impl Panel {
                 let node = *node;
                 let should_refresh = match (&self.page, self.data.online(), &node) {
                     (Page::Preferences, _, _) => false,
+                    (Page::Services, _, _) => false,
                     (Page::Astral, Some(prev), Ok(next)) => {
                         prev.astral != next.astral
                             || prev
@@ -304,7 +361,11 @@ impl Panel {
                 (
                     Service::Vault,
                     elapsed,
-                    changed && matches!(self.page, Page::Overview | Page::Vault | Page::Bucket(_)),
+                    changed
+                        && matches!(
+                            self.page,
+                            Page::Overview | Page::Vault | Page::Bucket(_) | Page::Services
+                        ),
                 )
             }
             Event::Astral(astral, elapsed) => {
@@ -321,6 +382,7 @@ impl Panel {
         if old != self.data.health() {
             self.update_status();
         }
+        let previous = self.diagnostics.revision;
         self.diagnostics.record(&self.data, service, elapsed);
         if let Some(view) = &mut self.inspector {
             if self.window.is_visible() {
@@ -329,6 +391,8 @@ impl Panel {
             return false;
         }
         redraw
+            || self.page == Page::Services
+                && (old != self.data.health() || previous != self.diagnostics.revision)
     }
 
     fn update_status(&self) {
