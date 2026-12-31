@@ -20,6 +20,7 @@ pub enum Page {
     Overview,
     Devices,
     Circles,
+    People,
     Vault,
     Bucket(String),
     Astral,
@@ -28,10 +29,11 @@ pub enum Page {
     Preferences,
 }
 
-const NAV: [(Page, &str, &str); 8] = [
+const NAV: [(Page, &str, &str); 9] = [
     (Page::Overview, "Overview", "view-grid-symbolic"),
     (Page::Devices, "Devices", "computer-symbolic"),
     (Page::Circles, "Circles", "system-users-symbolic"),
+    (Page::People, "People", "avatar-default-symbolic"),
     (Page::Vault, "Vault", "folder-symbolic"),
     (Page::Services, "Services", "system-run-symbolic"),
     (Page::Astral, "Astral", "network-server-symbolic"),
@@ -77,6 +79,13 @@ pub fn start(app: &adw::Application, client: Client) {
     });
     app.add_action(&action);
     app.set_accels_for_action("app.diagnostics", &["<primary>d"]);
+    let people = gtk::gio::SimpleAction::new("people", None);
+    let tx = events.clone();
+    people.connect_activate(move |_, _| {
+        let _ = tx.try_send(Event::Open(Page::People, None));
+    });
+    app.add_action(&people);
+    app.set_accels_for_action("app.people", &["<primary>p"]);
     let reload = gtk::gio::SimpleAction::new("refresh", None);
     let trigger = refresh.clone();
     let tx = events.clone();
@@ -112,6 +121,7 @@ pub fn start(app: &adw::Application, client: Client) {
         let _hold = hold;
         while let Ok(event) = receiver.recv().await {
             match event {
+                Event::Services(Update::Refresh) if panel.page == Page::People => panel.draw(),
                 Event::Services(update) => {
                     if let Update::Changed(Err(message)) = &update {
                         panel.overlay.add_toast(adw::Toast::new(message));
@@ -334,7 +344,7 @@ impl Panel {
             Event::Node(node, elapsed) => {
                 let node = *node;
                 let should_refresh = match (&self.page, self.data.online(), &node) {
-                    (Page::Preferences, _, _) => false,
+                    (Page::Preferences | Page::People, _, _) => false,
                     (Page::Services, _, _) => false,
                     (Page::Astral, Some(prev), Ok(next)) => {
                         prev.astral != next.astral

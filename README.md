@@ -280,3 +280,32 @@ after temporarily hiding the demo Astral socket. Set `FABRIC_PREVIEW` to an
 absolute output prefix to capture the overview, bucket details, diagnostics
 and Astral pages with ImageMagick. This test does not exercise GNOME
 Shell rendering or Wayland focus policy.
+
+## People
+
+Open **People** in the sidebar or panel menu, or press **Ctrl+P**.
+The optional `ioa-people` helper owns a separate local test account.
+With a sibling IOA Identity checkout, run
+
+```sh
+cargo build --locked --manifest-path ../ioa-identity/Cargo.toml --bin ioa-people
+cargo build --locked
+IOA_PEOPLE_HELPER="$PWD/../ioa-identity/target/debug/ioa-people" \
+  IOA_PEOPLE_PROFILE="$(mktemp -d)" target/debug/fabric-gtk --state "$(mktemp -d)"
+```
+
+Quit any existing instance first. Keep the same profile path to reopen it.
+Without overrides, the helper is found on PATH and the profile is
+`ioa-people` under the user data directory. The ordinary build still needs
+only this repository. Use test identities. Private keys and contacts
+are plaintext on disk.
+
+Create an account and exchange **Copy card** with another profile.
+Use **Copy ID** over a separate trusted channel. Under **Add contact**,
+enter a local name, paste the card and confirm the full ID. Verifying
+or forgetting someone changes only the local contact book.
+
+A separate disposable hosting demo supplies resource controls for two
+fixtures. It exercises both a Vault read and an encrypted mailbox. These
+controls are unavailable on ordinary nodes. The desktop gets action names
+and public display data from the helper. It never asks for circle secrets.
