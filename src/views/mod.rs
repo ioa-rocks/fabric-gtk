@@ -1,6 +1,7 @@
 mod access;
 mod diagnostics;
 mod identities;
+pub(crate) use identities::IdentitySession;
 mod services;
 pub(crate) use diagnostics::DiagnosticsView;
 mod artwork;
@@ -176,7 +177,7 @@ pub fn render(p: &Panel, body: &Box) {
         Page::Identities => {
             let book = Box::new(Vertical, 0);
             body.append(&book);
-            identities::show(&book);
+            p.identities.show(&book);
             access::show(p, body, None);
         }
         Page::Access(scope) => {

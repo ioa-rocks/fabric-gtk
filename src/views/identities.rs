@@ -4,7 +4,13 @@ use super::*;
 use gtk::{gio, glib};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -38,15 +44,152 @@ struct Action {
     confirm: Option<String>,
 }
 
-async fn request(input: Value) -> Result<Book, String> {
-    let helper = std::env::var_os("IOA_PEOPLE_HELPER");
-    let profile = std::env::var_os("IOA_PEOPLE_PROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| glib::user_data_dir().join("ioa-people"));
-    if std::env::var_os("FABRIC_DEMO").is_some() && std::env::var_os("IOA_PEOPLE_PROFILE").is_none()
-    {
-        return Err("Use the separate People demo for disposable profiles.".into());
+// Only this panel remembers the selection. Buttons capture their own profile
+// path so a later switch cannot redirect a pending verification or removal.
+#[derive(Clone, Default)]
+pub(crate) struct IdentitySession {
+    selected: Rc<RefCell<Option<PathBuf>>>,
+}
+
+impl IdentitySession {
+    pub(super) fn show(&self, body: &Box) {
+        if std::env::var_os("FABRIC_DEMO").is_some()
+            && std::env::var_os("IOA_PEOPLE_PROFILE").is_none()
+        {
+            note(
+                body,
+                "Use the separate People demo for disposable profiles.",
+                "error",
+            );
+            return;
+        }
+        let root = std::env::var_os("IOA_PEOPLE_PROFILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| glib::user_data_dir().join("ioa-people"));
+        let path = self
+            .selected
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| root.clone());
+        let view = View {
+            root,
+            path,
+            session: self.clone(),
+            choices: Rc::default(),
+        };
+        submit(body, &view, json!({"action":"show"}));
     }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Choice {
+    name: String,
+    id: String,
+}
+
+#[derive(Clone)]
+struct View {
+    root: PathBuf,
+    path: PathBuf,
+    session: IdentitySession,
+    choices: Rc<RefCell<BTreeMap<PathBuf, Choice>>>,
+}
+
+impl View {
+    fn at(&self, path: PathBuf) -> Self {
+        Self {
+            path,
+            ..self.clone()
+        }
+    }
+
+    // Use the original profile in place. Display names and cards never
+    // determine paths. Ignore unrelated folders and links.
+    fn paths(&self) -> std::io::Result<Vec<PathBuf>> {
+        let mut paths = vec![self.root.clone()];
+        let meta = self.root.symlink_metadata()?;
+        if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+            return Err(std::io::Error::other(
+                "Use a private identity directory (0700)",
+            ));
+        }
+        for item in self.root.read_dir()? {
+            let item = item?;
+            if item
+                .file_name()
+                .to_str()
+                .and_then(|s| s.strip_prefix("profile-"))
+                .is_some_and(glib::uuid_string_is_valid)
+                && item.file_type()?.is_dir()
+            {
+                paths.push(item.path());
+            }
+        }
+        Ok(paths)
+    }
+
+    // Only retain names and IDs for other profiles. A damaged book should
+    // never prevent switching to a healthy one.
+    async fn discover(&self) -> Result<(), String> {
+        let mut status = Ok(());
+        for path in self.paths().map_err(|e| e.to_string())? {
+            if path == self.path {
+                continue;
+            }
+            match request::<Choice>(&path, json!({"action":"show"})).await {
+                Ok(choice) if !choice.id.is_empty() => {
+                    self.choices.borrow_mut().insert(path, choice);
+                }
+                Ok(_) => (),
+                Err(e) => status = Err(e),
+            }
+        }
+        status
+    }
+
+    async fn run(&self, input: Value) -> Result<Book, String> {
+        if !multiple_profiles() {
+            return request(&self.path, input).await;
+        }
+        let expected = self.choices.borrow().get(&self.path).map(|c| c.id.clone());
+        let changed = "This local identity changed or is missing. Reload Identities.";
+        // Catch a profile restored or replaced while a form was open.
+        // The CLI still owns all key and signed-book operations.
+        if matches!(input["action"].as_str(), Some("verify" | "forget")) {
+            let current: Choice = request(&self.path, json!({"action":"show"})).await?;
+            if expected.as_ref() != Some(&current.id) {
+                return Err(changed.into());
+            }
+        }
+        let book: Book = request(&self.path, input).await?;
+        if expected.is_some_and(|id| id != book.id)
+            || (book.id.is_empty() && self.path != self.root)
+        {
+            return Err(changed.into());
+        }
+        if !book.id.is_empty() {
+            self.choices.borrow_mut().insert(
+                self.path.clone(),
+                Choice {
+                    name: book.name.clone(),
+                    id: book.id.clone(),
+                },
+            );
+        }
+        Ok(book)
+    }
+}
+
+fn multiple_profiles() -> bool {
+    std::env::var_os("IOA_PEOPLE_HELPER").is_none()
+}
+
+async fn request<T: serde::de::DeserializeOwned>(
+    profile: &Path,
+    input: Value,
+) -> Result<T, String> {
+    let helper = std::env::var_os("IOA_PEOPLE_HELPER");
     let bin = access::binary();
     let args: Vec<&std::ffi::OsStr> = match &helper {
         Some(custom) => vec![custom, profile.as_os_str()],
@@ -88,7 +231,11 @@ fn note(body: &Box, text: &str, class: &str) {
     body.append(&l);
 }
 
-fn submit(body: &Box, input: Value) {
+fn submit(body: &Box, view: &View, input: Value) {
+    if !body.is_sensitive() {
+        return;
+    }
+    let view = view.clone();
     if let Some(msg) = body.first_child()
         && msg.has_css_class("error")
     {
@@ -102,7 +249,13 @@ fn submit(body: &Box, input: Value) {
     body.set_sensitive(false);
     let body = body.clone();
     glib::spawn_future_local(async move {
-        let result = request(input).await;
+        let initial = input["action"] == "show" && view.choices.borrow().is_empty();
+        let result = view.run(input).await;
+        let warning = if initial && multiple_profiles() && view.root.exists() {
+            view.discover().await.err()
+        } else {
+            None
+        };
         body.set_sensitive(true);
         body.remove(&busy);
         match result {
@@ -110,7 +263,10 @@ fn submit(body: &Box, input: Value) {
                 while let Some(child) = body.first_child() {
                     body.remove(&child);
                 }
-                render(&body, book);
+                if body.root().is_some() {
+                    view.session.selected.replace(Some(view.path.clone()));
+                }
+                render(&body, &view, book);
             }
             Err(e) => {
                 let msg = gtk::Label::builder()
@@ -121,13 +277,20 @@ fn submit(body: &Box, input: Value) {
                     .css_classes(["error"])
                     .build();
                 body.prepend(&msg);
+                if initial && !view.choices.borrow().is_empty() {
+                    let group = section(&body, "Other identities", None);
+                    switches(&body, &group, &view);
+                }
             }
         }
+        if let Some(error) = warning {
+            note(
+                &body,
+                &format!("Some identities could not be loaded. {error}"),
+                "warning",
+            );
+        }
     });
-}
-
-pub(super) fn show(body: &Box) {
-    submit(body, json!({"action":"show"}))
 }
 
 fn copy(row: &Box, title: &str, text: &str) {
@@ -140,12 +303,13 @@ fn copy(row: &Box, title: &str, text: &str) {
     row.append(&button);
 }
 
-fn action(body: &Box, row: &Box, id: &str, alias: &str, a: Action) {
+fn action(body: &Box, view: &View, row: &Box, id: &str, alias: &str, a: Action) {
     let btn = gtk::Button::builder()
         .label(&a.label)
         .valign(Align::Center)
         .build();
     let body = body.downgrade();
+    let view = view.clone();
     let input = json!({"action":a.action,"id":id});
     let title = format!("{} · {}", alias, a.label);
     btn.connect_clicked(move |_| {
@@ -161,14 +325,15 @@ fn action(body: &Box, row: &Box, id: &str, alias: &str, a: Action) {
             dialog.set_close_response("cancel");
             let target = body.downgrade();
             let input = input.clone();
+            let view = view.clone();
             dialog.connect_response(Some("apply"), move |_, _| {
                 if let Some(body) = target.upgrade() {
-                    submit(&body, input.clone());
+                    submit(&body, &view, input.clone());
                 }
             });
             dialog.present(Some(&body));
         } else {
-            submit(&body, input.clone());
+            submit(&body, &view, input.clone());
         }
     });
     row.append(&btn);
@@ -180,7 +345,7 @@ fn field(group: &gtk::ListBox, title: &str) -> adw::EntryRow {
     row
 }
 
-fn form(body: &Box, page: &Box, create: bool) {
+fn form(body: &Box, page: &Box, view: &View, create: bool) {
     let group = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -195,7 +360,7 @@ fn form(body: &Box, page: &Box, create: bool) {
         },
     );
     let kind = access::kinds(None);
-    if !create && std::env::var_os("IOA_PEOPLE_HELPER").is_none() {
+    if !create && multiple_profiles() {
         group.append(&kind);
     }
     let fields = (!create).then(|| {
@@ -216,6 +381,7 @@ fn form(body: &Box, page: &Box, create: bool) {
         .css_classes(["suggested-action"])
         .build();
     let target = page.downgrade();
+    let view = view.clone();
     btn.connect_clicked(move |_| {
         if let Some(body) = target.upgrade() {
             let input = if let Some((card, id)) = &fields {
@@ -229,21 +395,93 @@ fn form(body: &Box, page: &Box, create: bool) {
             } else {
                 json!({"action":"create","name":name.text().as_str()})
             };
-            submit(&body, input);
+            submit(&body, &view, input);
         }
     });
     body.append(&btn);
 }
 
-fn render(body: &Box, book: Book) {
+fn switches(body: &Box, group: &Box, view: &View) {
+    for (path, choice) in view.choices.borrow().iter() {
+        if path == &view.path {
+            continue;
+        }
+        let row = entry("avatar-default-symbolic", &choice.name, &choice.id);
+        let switch = gtk::Button::builder()
+            .label("Switch")
+            .valign(Align::Center)
+            .build();
+        let target = body.downgrade();
+        let other = view.at(path.clone());
+        switch.connect_clicked(move |_| {
+            if let Some(body) = target.upgrade() {
+                submit(&body, &other, json!({"action":"show"}));
+            }
+        });
+        row.append(&switch);
+        append(group, &row);
+    }
+}
+
+fn identities(body: &Box, view: &View, book: &Book) {
+    let multiple = multiple_profiles();
+    let new = gtk::ToggleButton::with_label("New identity");
+    let group = section(
+        body,
+        if multiple {
+            "My identities"
+        } else {
+            "My identity"
+        },
+        multiple.then(|| new.clone().upcast()),
+    );
+    let row = entry("avatar-default-symbolic", &book.name, &book.id);
+    if view.choices.borrow().len() > 1 {
+        badge(&row, "Selected", "accent");
+    }
+    copy(&row, "Copy ID", &book.id);
+    copy(&row, "Copy card", &book.card);
+    append(&group, &row);
+    if !multiple {
+        return;
+    }
+    switches(body, &group, view);
+    let create = Box::new(Vertical, 0);
+    note(
+        &create,
+        "Test accounts only. Each identity has separate keys and contacts, stored in plaintext without recovery or device sync.",
+        "dim-label",
+    );
+    let path = view
+        .root
+        .join(format!("profile-{}", glib::uuid_string_random()));
+    form(&create, body, &view.at(path), true);
+    new.bind_property("active", &create, "visible")
+        .sync_create()
+        .build();
+    body.append(&create);
+    if view.choices.borrow().len() > 1 {
+        note(
+            body,
+            "Switching changes your card and verified contacts. Local grants belong to the selected circle.",
+            "dim-label",
+        );
+    }
+}
+
+fn render(body: &Box, view: &View, book: Book) {
     if book.id.is_empty() {
-        note(body, "Create a private address book", "title-2");
+        if !view.choices.borrow().is_empty() {
+            let group = section(body, "My identities", None);
+            switches(body, &group, view);
+        }
+        note(body, "Create a local identity", "title-2");
         note(
             body,
             "Test accounts only. Keys and contacts are stored locally in plaintext. This profile has no recovery or device sync.",
             "dim-label",
         );
-        form(body, body, true);
+        form(body, body, view, true);
         return;
     }
     if book.lab {
@@ -253,18 +491,19 @@ fn render(body: &Box, book: Book) {
             "warning",
         );
     }
-    let me = section(body, "My identity", None);
-    let row = entry("avatar-default-symbolic", &book.name, &book.id);
-    copy(&row, "Copy ID", &book.id);
-    copy(&row, "Copy card", &book.card);
-    append(&me, &row);
+    identities(body, view, &book);
     if !book.notice.is_empty() {
         note(body, &book.notice, "success");
     }
     let add = gtk::ToggleButton::with_label("Add contact");
-    let people = section(body, "Verified contacts", Some(add.clone().upcast()));
+    let title = if view.choices.borrow().len() > 1 {
+        format!("Verified contacts · {} · {:.8}", book.name, book.id)
+    } else {
+        "Verified contacts".to_owned()
+    };
+    let people = section(body, &title, Some(add.clone().upcast()));
     let form_box = Box::new(Vertical, 0);
-    form(&form_box, body, false);
+    form(&form_box, body, view, false);
     add.bind_property("active", &form_box, "visible")
         .sync_create()
         .build();
@@ -288,6 +527,7 @@ fn render(body: &Box, book: Book) {
         copy(&row, "Copy ID", &c.id);
         action(
             body,
+            view,
             &row,
             &c.id,
             &c.alias,
@@ -304,7 +544,7 @@ fn render(body: &Box, book: Book) {
             let row = entry("", &resource.name, &resource.detail);
             row.set_margin_start(28);
             for a in resource.actions {
-                action(body, &row, &c.id, &c.alias, a);
+                action(body, view, &row, &c.id, &c.alias, a);
             }
             append(&people, &row);
         }
@@ -315,7 +555,7 @@ fn render(body: &Box, book: Book) {
             let row = entry("dialog-warning-symbolic", &grant.name, &grant.detail);
             copy(&row, "Copy ID", &grant.detail);
             for a in grant.actions {
-                action(body, &row, &grant.detail, &grant.name, a);
+                action(body, view, &row, &grant.detail, &grant.name, a);
             }
             append(&group, &row);
         }
@@ -562,7 +802,7 @@ mod tests {
         let body = Box::new(Vertical, 0);
         let window = adw::Window::builder().content(&body).build();
         window.present();
-        show(&body);
+        IdentitySession::default().show(&body);
         wait(&body, &window);
         assert!(fill(body.upcast_ref(), "Your display name", "Sam"));
         find(body.upcast_ref(), "Create local account")
@@ -593,7 +833,7 @@ mod tests {
             }
             assert_eq!(find(body.upcast_ref(), "Forget").is_some(), id != "bad");
         }
-        show(&body);
+        IdentitySession::default().show(&body);
         wait(&body, &window);
         find(body.upcast_ref(), "Forget").unwrap().emit_clicked();
         let dialog = window.visible_dialog().unwrap();
@@ -601,6 +841,119 @@ mod tests {
         wait(&body, &window);
         assert!(find(body.upcast_ref(), "Forget").is_none());
         assert!(find(body.upcast_ref(), "Add contact").is_some());
+        window.close();
+    }
+
+    #[test]
+    #[ignore = "requires Fabric, a new IOA_PEOPLE_PROFILE and a disposable GTK display and clipboard"]
+    fn local_identities() {
+        let root = PathBuf::from(std::env::var_os("IOA_PEOPLE_PROFILE").unwrap());
+        assert!(!root.exists() && multiple_profiles());
+        adw::init().unwrap();
+        let context = glib::MainContext::default();
+        // A pre-existing profile from before the switcher was introduced.
+        let first: Book = context
+            .block_on(request(&root, json!({"action":"create", "name":"Sam"})))
+            .unwrap();
+        let window = adw::Window::builder()
+            .default_width(760)
+            .default_height(820)
+            .build();
+        let body = Box::new(Vertical, 0);
+        window.set_content(Some(&body));
+        window.present();
+        let session = IdentitySession::default();
+        let reload = |session: &IdentitySession| {
+            session.show(&body);
+            wait(&body, &window);
+        };
+        let click = |title: &str| {
+            find(body.upcast_ref(), title)
+                .unwrap_or_else(|| panic!("missing {title}"))
+                .emit_clicked();
+            wait(&body, &window);
+        };
+        let copy = |title: &str| {
+            click(title);
+            context
+                .block_on(body.clipboard().read_text_future())
+                .unwrap()
+                .unwrap()
+                .to_string()
+        };
+        let verify = |card: &str, id: &str| {
+            assert!(fill(body.upcast_ref(), "Local name", "Other Sam"));
+            assert!(fill(body.upcast_ref(), "Paste public card", card));
+            assert!(fill(
+                body.upcast_ref(),
+                "Full ID from a separate trusted channel",
+                id
+            ));
+            click("Verify and save");
+            assert!(find(body.upcast_ref(), "Forget").is_some());
+        };
+        reload(&session);
+        assert_eq!(copy("Copy ID"), first.id);
+        assert_eq!(copy("Copy card"), first.card);
+        click("New identity");
+        assert!(fill(body.upcast_ref(), "Your display name", "Sam"));
+        click("Create local account");
+        let second_id = copy("Copy ID");
+        let second_card = copy("Copy card");
+        assert_ne!(second_id, first.id);
+        let second = session.selected.borrow().clone().unwrap();
+        assert_eq!(second.parent(), Some(root.as_path()));
+        verify(&first.card, &first.id);
+        reload(&session);
+        assert_eq!(copy("Copy ID"), second_id);
+        click("Switch");
+        assert_eq!(copy("Copy ID"), first.id);
+        assert!(find(body.upcast_ref(), "Forget").is_none());
+        verify(&second_card, &second_id);
+        click("Switch");
+        assert_eq!(copy("Copy ID"), second_id);
+        find(body.upcast_ref(), "Forget").unwrap().emit_clicked();
+        let dialog = window.visible_dialog().unwrap();
+        find(dialog.upcast_ref(), "Forget").unwrap().emit_clicked();
+        wait(&body, &window);
+        assert!(find(body.upcast_ref(), "Forget").is_none());
+
+        // A new session starts at the original profile with its own book.
+        reload(&IdentitySession::default());
+        assert_eq!(copy("Copy ID"), first.id);
+        assert!(find(body.upcast_ref(), "Forget").is_some());
+        click("Switch");
+        assert_eq!(copy("Copy ID"), second_id);
+        assert!(find(body.upcast_ref(), "Forget").is_none());
+
+        // A replacement at the same path must not receive the stale form.
+        let moved = root.join("moved");
+        std::fs::rename(&second, &moved).unwrap();
+        let _: Book = context
+            .block_on(request(&second, json!({"action":"create","name":"Sam"})))
+            .unwrap();
+        assert!(fill(body.upcast_ref(), "Local name", "Other Sam"));
+        assert!(fill(body.upcast_ref(), "Paste public card", &first.card));
+        assert!(fill(
+            body.upcast_ref(),
+            "Full ID from a separate trusted channel",
+            &first.id
+        ));
+        click("Verify and save");
+        assert!(body.first_child().unwrap().has_css_class("error"));
+        assert!(!second.join("identity").exists());
+        std::fs::rename(&second, root.join("replacement")).unwrap();
+        std::fs::rename(&moved, &second).unwrap();
+
+        // A damaged book doesn't hide the other account or silently switch.
+        std::fs::write(root.join("identity/contacts.json"), b"broken").unwrap();
+        while let Some(child) = body.first_child() {
+            body.remove(&child);
+        }
+        reload(&IdentitySession::default());
+        assert!(find(body.upcast_ref(), "Copy card").is_none());
+        click("Switch");
+        assert_eq!(copy("Copy ID"), second_id);
         window.close();
     }
 
@@ -616,7 +969,7 @@ mod tests {
             .default_height(800)
             .build();
         window.present();
-        show(&body);
+        IdentitySession::default().show(&body);
         let ready = || {
             wait(&body, &window);
             if let Some(msg) = body.first_child().and_downcast::<gtk::Label>() {
@@ -624,6 +977,7 @@ mod tests {
             }
         };
         ready();
+        assert!(find(body.upcast_ref(), "New identity").is_none());
         for label in [
             "Share", "Fetch", "Host", "Send", "Collect", "Forget", "Stop", "Withdraw",
         ] {

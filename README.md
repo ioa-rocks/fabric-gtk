@@ -310,16 +310,36 @@ The index worker keeps its separate queue permissions. Ctrl+Q closes the
 temporary workspace. The demo uses device-issued credentials and a random
 circle passphrase. Use your own test circle for owner-signed grants.
 
-### Accounts and access
+### Multiple local identities
 
-Create a local account and exchange **Copy card** with another profile.
-Compare **Copy ID** over a separate trusted channel. Under **Add contact**,
-enter a local name, paste the card and confirm the full ID. Optional local
+Open **Identities** with **Ctrl+P**. Create your first local account or
+use your existing one. Under **My identities**, choose **New identity**,
+enter a display name and click **Create local account**. The new identity
+starts with an empty contact book. **Switch** changes the selected card
+and contact book. The selection survives navigation and refresh. Quitting
+and relaunching Desktop returns to the original profile.
+
+Each identity has its own keys and signed contact book. Display names can
+repeat. Check the ID before copying a card or changing contacts. Switching
+leaves the device, circle and **Local grants** unchanged. Other applications
+keep their own selections.
+
+To try it with two test identities, copy the first public card and keep
+its full ID separately. Switch to the second identity and open **Add
+contact**. Enter a local name, paste the card and confirm the ID. Switch
+back to see the first book unchanged. When exchanging cards with someone
+else, compare **Copy ID** over a separate trusted channel. Optional local
 categories include people, agents, services, devices and organizations.
-Keep the original profile directory (`ioa-people` under the user data
-directory, or `IOA_PEOPLE_PROFILE`). Keys and contacts are stored in
-plaintext. Use test accounts. An explicit `IOA_PEOPLE_HELPER` still
-selects the legacy helper or an isolated demo adapter.
+
+**Use test accounts only.** Keys and contacts are plaintext files without
+recovery or device sync. The original profile stays in `ioa-people` under
+the user data directory (or `IOA_PEOPLE_PROFILE`). Additional profiles
+live in private `profile-<uuid>` subdirectories. Keep the entire directory
+private. Anyone with access can associate the identities. A custom
+`IOA_PEOPLE_HELPER` keeps the single-profile interface for legacy helpers
+and the hosting lab.
+
+### Accounts and access
 
 **Local grants** groups the inventory by audience DID. It includes
 agents that have no contact card. Categories and names are descriptive.
