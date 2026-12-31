@@ -51,6 +51,12 @@ pub(super) fn button(page: &Box, view: &View, book: &Book) {
         panel.run(&body, json!({"action":"status"}));
     });
     page.append(&open);
+    let hint = if book.id.is_empty() {
+        "Get a read-only copy of one identity’s public card from another device."
+    } else {
+        "Share a read-only copy of the selected identity’s public card or get a copy from another device."
+    };
+    note(page, hint, "dim-label");
 }
 
 fn string<'a>(data: &'a Value, k: &str) -> &'a str {
@@ -204,7 +210,7 @@ impl Panel {
         }
         note(
             body,
-            "Saved at pairing. This copy cannot sign messages or update the original contact book.",
+            "You can view this copy offline. It doesn’t sync changes or let you sign as this identity.",
             "dim-label",
         );
         let group = section(body, "Identity", None);
@@ -244,6 +250,11 @@ impl Panel {
         top.append(&title);
         self.action(body, &top, "Refresh", json!({"action":"status"}));
         body.append(&top);
+        note(
+            body,
+            "Pairing copies one public identity card. Contacts are optional. You can view the copy offline, but it won’t sync changes or let you sign as that identity.",
+            "dim-label",
+        );
         if let Some(w) = warning {
             note(body, w, "warning");
         }
@@ -336,7 +347,7 @@ impl Panel {
                     note(
                         body,
                         &format!(
-                            "Share {}’s public card. Only enter the code displayed on your own device.",
+                            "The other device keeps {}’s card and any contacts you share even if you remove the link. Only enter the code displayed on your own device.",
                             self.name
                         ),
                         "warning",
@@ -462,7 +473,7 @@ impl Panel {
             }
             note(
                 body,
-                "Receive a public card and optional contacts. Your desktop keyring stores the decryption key. This copy cannot sign messages.",
+                "Your desktop keyring stores the key to open the encrypted copy.",
                 "dim-label",
             );
         }
