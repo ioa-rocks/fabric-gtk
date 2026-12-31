@@ -67,6 +67,7 @@ pub(super) fn show(p: &Panel, body: &Box) {
         } else {
             badge(&row, &format!("{} pending", s.pending), "neutral");
         }
+        row.append(&link(p, "Access", Page::Access(s.name.clone())));
         append(&subjects, &row);
     }
     let routes = section(body, "Remote hosts", None);

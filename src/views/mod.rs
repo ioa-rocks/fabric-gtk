@@ -1,5 +1,6 @@
+mod access;
 mod diagnostics;
-mod people;
+mod identities;
 mod services;
 pub(crate) use diagnostics::DiagnosticsView;
 mod artwork;
@@ -172,7 +173,16 @@ fn service<'a, T>(
 
 pub fn render(p: &Panel, body: &Box) {
     match &p.page {
-        Page::People => people::show(body),
+        Page::Identities => {
+            let book = Box::new(Vertical, 0);
+            body.append(&book);
+            identities::show(&book);
+            access::show(p, body, None);
+        }
+        Page::Access(scope) => {
+            body.append(&link(p, "All identities", Page::Identities));
+            access::show(p, body, Some(scope.clone()));
+        }
         Page::Services => services::show(p, body),
         Page::Preferences => preferences(p, body),
         Page::Astral => astral::show(p, body),

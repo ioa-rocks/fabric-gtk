@@ -171,9 +171,9 @@ workspace until you quit. Starting it again presents its window.
   for the current binary and workspace with `--background`. Keep the
   binary at that location. It opens the window if no panel host is available.
 
-This first version monitors one circle at a time. Use the CLI to administer
-the node, sign changes or edit bucket subscriptions. The UI opens no keys
-and requires no additional service, browser or HTTP listener.
+The desktop monitors one circle at a time. Use the CLI for node
+administration and bucket subscriptions. [Identities](#identities) can
+request individual grant changes through the local Fabric CLI.
 
 ## Services
 
@@ -281,31 +281,60 @@ absolute output prefix to capture the overview, bucket details, diagnostics
 and Astral pages with ImageMagick. This test does not exercise GNOME
 Shell rendering or Wayland focus policy.
 
-## People
+## Identities
 
-Open **People** in the sidebar or panel menu, or press **Ctrl+P**.
-The optional `ioa-people` helper owns a separate local test account.
-With a sibling IOA Identity checkout, run
+Open **Identities** from the sidebar or panel menu with **Ctrl+P**.
+Use a matching Fabric CLI with [identity support](https://github.com/ioa-rocks/fabric-rs/tree/5fd2c81f0dc4759d814353fc4eb1b9e598f525d7/crates/ioa-identity).
+The desktop first checks an absolute `FABRIC_BIN`, then a sibling
+executable, then PATH. Use a trusted build. Older packages can still
+monitor the node, but lack the required identity and inventory commands.
+
+### Try disposable identities
+
+With the two source checkouts side by side, build and launch the demo.
 
 ```sh
-cargo build --locked --manifest-path ../ioa-identity/Cargo.toml --bin ioa-people
+cargo build --locked --manifest-path ../fabric-rs/Cargo.toml
 cargo build --locked
-IOA_PEOPLE_HELPER="$PWD/../ioa-identity/target/debug/ioa-people" \
-  IOA_PEOPLE_PROFILE="$(mktemp -d)" target/debug/fabric-gtk --state "$(mktemp -d)"
+./demo.py
 ```
 
-Quit any existing instance first. Keep the same profile path to reopen it.
-Without overrides, the helper is found on PATH and the profile is
-`ioa-people` under the user data directory. The ordinary build still needs
-only this repository. Use test identities. Private keys and contacts
-are plaintext on disk.
+Open **Identities** and inspect the Research assistant and Index worker.
+Revoke the assistant's grant and check **Astral → subject:project → Access**.
+The index worker keeps its separate queue permissions. Ctrl+Q closes the
+temporary workspace. The demo uses device-issued credentials and a random
+circle passphrase. Use your own test circle for owner-signed grants.
 
-Create an account and exchange **Copy card** with another profile.
-Use **Copy ID** over a separate trusted channel. Under **Add contact**,
-enter a local name, paste the card and confirm the full ID. Verifying
-or forgetting someone changes only the local contact book.
+### Accounts and access
 
-A separate disposable hosting demo supplies resource controls for two
-fixtures. It exercises both a Vault read and an encrypted mailbox. These
-controls are unavailable on ordinary nodes. The desktop gets action names
-and public display data from the helper. It never asks for circle secrets.
+Create a local account and exchange **Copy card** with another profile.
+Compare **Copy ID** over a separate trusted channel. Under **Add contact**,
+enter a local name, paste the card and confirm the full ID. Optional local
+categories include people, agents, services, devices and organizations.
+Keep the original profile directory (`ioa-people` under the user data
+directory, or `IOA_PEOPLE_PROFILE`). Keys and contacts are stored in
+plaintext. Use test accounts. An explicit `IOA_PEOPLE_HELPER` still
+selects the legacy helper or an isolated demo adapter.
+
+**Local grants** groups the inventory by audience DID. It includes
+agents that have no contact card. Categories and names are descriptive.
+Confirm the recipient's signing DID independently. A verified contact
+does not automatically control a grant. Forgetting a contact keeps
+existing permissions intact. The inventory covers grants issued in the
+selected workspace. It cannot establish all effective access.
+
+- **Issue grant** takes a DID, one exact resource, a verb and a new
+  absolute proof path. **Grant** on an existing key pins that recipient.
+  The desktop currently issues one-day grants. Send the saved public
+  proof to the holder separately.
+- **Access** in a Vault bucket or hosted Astral subject pins the resource
+  and includes matching wildcard grants and board publisher managers.
+  A blob grant covers the bucket by known digest and requires a host with
+  guest transfers enabled. It does not list files.
+- **Revoke** withdraws the entire selected grant, including other scopes
+  on that grant and delegated descendants. Other grants stay independent.
+  Allow time for propagation. Use Ctrl+R to reload local state.
+
+For owner operations the desktop passes the entered passphrase to the
+local Fabric process through a pipe. Device-issued withdrawals use the
+local device key. Neither operation sends the passphrase to a remote node.

@@ -94,9 +94,23 @@ def lab():
         cli("astral", "--state", desk, "append", "subject:project", "First draft", "--kind", "message")
         cli("astral", "--state", root / "laptop", "subject", "subject:review", "--delivery", delivery)
         cli("astral", "--state", desk, "host", "subject:review", "laptop")
-        # Gallery controls in this window must never alter the user's profile.
+        # Older binaries lack typed grants and the built-in identity command.
+        identities = "--identity-kind" in cli("circle", "grant", "new", "--help")
+        if identities:
+            for kind, name, subject, verbs in [
+                    ("agent", "Research assistant", "subject:project", "read"),
+                    ("service", "Index worker", "subject:queues/jobs", "claim,ack")]:
+                cli("circle", "--state", desk, "grant", "new", "--device", "--res", subject,
+                    "--verbs", verbs, "--identity-kind", kind, "--label", name,
+                    "--out", root / f"{kind}.key")
+        # Both profile controls must stay inside this disposable workspace.
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), FABRIC_DEMO="1",
-                   GALLERY_PROFILE=str(root / "gallery"))
+                   GALLERY_PROFILE=str(root / "gallery"), FABRIC_BIN=str(NODE.resolve()),
+                   IOA_PEOPLE_PROFILE=str(root / "contacts"))
+        env.pop("IOA_PEOPLE_HELPER", None)
+        if identities:
+            cli("identity", "--profile", root / "contacts",
+                content=json.dumps({"action": "create", "name": "Alex"}))
         yield desk, env
 
 

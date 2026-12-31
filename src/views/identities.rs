@@ -1,5 +1,5 @@
-//! Private address book. A separate helper owns the account, verifies cards
-//! and can expose narrowly scoped actions for a disposable hosting lab.
+//! Fabric owns account keys and the local signed contact book. Scoped
+//! deployment actions are separate from contact verification.
 use super::*;
 use gtk::{gio, glib};
 use serde::Deserialize;
@@ -19,6 +19,7 @@ struct Book {
 }
 #[derive(Deserialize)]
 struct Contact {
+    kind: Option<String>,
     alias: String,
     id: String,
     #[serde(default)]
@@ -38,7 +39,7 @@ struct Action {
 }
 
 async fn request(input: Value) -> Result<Book, String> {
-    let helper = std::env::var_os("IOA_PEOPLE_HELPER").unwrap_or_else(|| "ioa-people".into());
+    let helper = std::env::var_os("IOA_PEOPLE_HELPER");
     let profile = std::env::var_os("IOA_PEOPLE_PROFILE")
         .map(PathBuf::from)
         .unwrap_or_else(|| glib::user_data_dir().join("ioa-people"));
@@ -46,14 +47,24 @@ async fn request(input: Value) -> Result<Book, String> {
     {
         return Err("Use the separate People demo for disposable profiles.".into());
     }
+    let bin = access::binary();
+    let args: Vec<&std::ffi::OsStr> = match &helper {
+        Some(custom) => vec![custom, profile.as_os_str()],
+        None => vec![
+            bin.as_os_str(),
+            "identity".as_ref(),
+            "--profile".as_ref(),
+            profile.as_os_str(),
+        ],
+    };
     let proc = gio::Subprocess::newv(
-        &[&helper, profile.as_os_str()],
+        &args,
         gio::SubprocessFlags::STDIN_PIPE
             | gio::SubprocessFlags::STDOUT_PIPE
             | gio::SubprocessFlags::STDERR_PIPE,
     )
     .map_err(|_| {
-        "Install the optional ioa-people helper or set IOA_PEOPLE_HELPER to its path.".to_owned()
+        "Install Fabric with identity support or set FABRIC_BIN to the current binary.".to_owned()
     })?;
     let (out, err) = proc
         .communicate_utf8_future(Some(input.to_string()))
@@ -183,6 +194,10 @@ fn form(body: &Box, page: &Box, create: bool) {
             "Local name"
         },
     );
+    let kind = access::kinds(None);
+    if !create && std::env::var_os("IOA_PEOPLE_HELPER").is_none() {
+        group.append(&kind);
+    }
     let fields = (!create).then(|| {
         (
             field(&group, "Paste public card"),
@@ -207,6 +222,7 @@ fn form(body: &Box, page: &Box, create: bool) {
                 json!({
                     "action": "verify",
                     "alias": name.text().as_str(),
+                    "kind": access::kind(&kind),
                     "card": card.text().as_str(),
                     "confirmed": id.text().as_str()
                 })
@@ -237,7 +253,7 @@ fn render(body: &Box, book: Book) {
             "warning",
         );
     }
-    let me = section(body, "My account", None);
+    let me = section(body, "My identity", None);
     let row = entry("avatar-default-symbolic", &book.name, &book.id);
     copy(&row, "Copy ID", &book.id);
     copy(&row, "Copy card", &book.card);
@@ -265,7 +281,10 @@ fn render(body: &Box, book: Book) {
         );
     }
     for c in book.contacts {
-        let row = entry("avatar-default-symbolic", &c.alias, &c.id);
+        let row = entry(access::icon(c.kind.as_deref()), &c.alias, &c.id);
+        if let Some(kind) = &c.kind {
+            badge(&row, kind, "accent");
+        }
         copy(&row, "Copy ID", &c.id);
         action(
             body,
@@ -355,15 +374,177 @@ mod tests {
         }
     }
 
+    fn combo(root: &gtk::Widget, title: &str, index: u32) -> bool {
+        if let Some(row) = root.downcast_ref::<adw::ComboRow>()
+            && row.title() == title
+        {
+            row.set_selected(index);
+            return true;
+        }
+        let mut child = root.first_child();
+        while let Some(widget) = child {
+            if combo(&widget, title, index) {
+                return true;
+            }
+            child = widget.next_sibling();
+        }
+        false
+    }
+
+    fn secret(root: &gtk::Widget) -> bool {
+        if let Some(row) = root.downcast_ref::<adw::PasswordEntryRow>() {
+            row.set_text("temporary test");
+            return true;
+        }
+        let mut child = root.first_child();
+        while let Some(widget) = child {
+            if secret(&widget) {
+                return true;
+            }
+            child = widget.next_sibling();
+        }
+        false
+    }
+
     #[test]
-    #[ignore = "requires IOA_PEOPLE_HELPER, a new IOA_PEOPLE_PROFILE and a GTK display"]
+    #[ignore = "requires a Fabric binary with grant inventory and a GTK display"]
+    fn grants_by_key_and_by_resource() {
+        use std::process::Command;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let state = dir.join("node");
+        let pass = dir.join("pass");
+        let proof = dir.join("grant.cbor");
+        std::fs::write(&pass, "temporary test").unwrap();
+        let run = |args: &[&str]| {
+            let output = Command::new(access::binary()).args(args).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap()
+        };
+        run(&[
+            "circle",
+            "--state",
+            state.to_str().unwrap(),
+            "--passphrase-file",
+            pass.to_str().unwrap(),
+            "init",
+            "--name",
+            "lab",
+            "--device",
+            "owner",
+            "--listen",
+            "/ip4/127.0.0.1/tcp/0",
+        ]);
+        let did = run(&["device", "--state", dir.join("worker").to_str().unwrap()]);
+        let grants = || -> Value {
+            serde_json::from_str(&run(&[
+                "circle",
+                "grant",
+                "list",
+                "--json",
+                "--state",
+                state.to_str().unwrap(),
+            ]))
+            .unwrap()
+        };
+        adw::init().unwrap();
+        let body = Box::new(Vertical, 0);
+        let window = adw::Window::builder()
+            .content(&body)
+            .default_width(760)
+            .default_height(820)
+            .build();
+        window.present();
+        let show = |resource: Option<&str>| {
+            access::load(&body, state.clone(), resource.map(String::from));
+            wait(&body, &window);
+        };
+        show(None);
+        find(body.upcast_ref(), "Issue grant")
+            .unwrap()
+            .emit_clicked();
+        let dialog = window.visible_dialog().unwrap();
+        let root = dialog.upcast_ref();
+        assert!(fill(root, "Recipient did:key", did.trim()));
+        assert!(fill(root, "Local label", "Research assistant"));
+        assert!(combo(root, "Local category", 2));
+        assert!(fill(
+            root,
+            "Exact subject:name or bucket:ID",
+            "subject:reports"
+        ));
+        assert!(fill(
+            root,
+            "New proof file (absolute path)",
+            proof.to_str().unwrap()
+        ));
+        assert!(secret(root));
+        find(root, "Issue").unwrap().emit_clicked();
+        wait(&body, &window);
+        if let Some(msg) = body.first_child().and_downcast::<gtk::Label>() {
+            assert!(!msg.has_css_class("error"), "{}", msg.label());
+        }
+        assert!(proof.is_file());
+        assert_eq!(grants()["grants"][0]["kind"], "agent");
+        assert_eq!(grants()["grants"][0]["audience"], did.trim());
+        show(Some("subject:other"));
+        assert!(find(body.upcast_ref(), "Revoke").is_none());
+        show(Some("subject:reports"));
+        find(body.upcast_ref(), "Revoke").unwrap().emit_clicked();
+        let dialog = window.visible_dialog().unwrap();
+        assert!(secret(dialog.upcast_ref()));
+        find(dialog.upcast_ref(), "Revoke").unwrap().emit_clicked();
+        wait(&body, &window);
+        assert_eq!(grants()["grants"][0]["status"], "revoked");
+        show(None);
+        assert!(find(body.upcast_ref(), "Revoke").is_none());
+        // Device-issued workers use their admission instead of the circle passphrase.
+        run(&[
+            "circle",
+            "--state",
+            state.to_str().unwrap(),
+            "grant",
+            "new",
+            "--device",
+            "--identity-kind",
+            "service",
+            "--label",
+            "Index worker",
+            "--res",
+            "subject:jobs",
+            "--out",
+            dir.join("worker.key").to_str().unwrap(),
+        ]);
+        show(Some("subject:jobs"));
+        find(body.upcast_ref(), "Revoke").unwrap().emit_clicked();
+        let dialog = window.visible_dialog().unwrap();
+        assert!(!secret(dialog.upcast_ref()));
+        find(dialog.upcast_ref(), "Revoke").unwrap().emit_clicked();
+        wait(&body, &window);
+        assert_eq!(grants()["grants"][1]["status"], "revoked");
+        window.close();
+    }
+
+    #[test]
+    #[ignore = "requires Fabric identity support, a new IOA_PEOPLE_PROFILE and a GTK display"]
     fn standalone_people() {
         use std::io::Write;
         use std::process::{Command, Stdio};
         let profile = PathBuf::from(std::env::var_os("IOA_PEOPLE_PROFILE").unwrap());
         assert!(!profile.exists());
         let dir = tempfile::tempdir().unwrap();
-        let mut child = Command::new(std::env::var_os("IOA_PEOPLE_HELPER").unwrap())
+        let mut command = if let Some(helper) = std::env::var_os("IOA_PEOPLE_HELPER") {
+            Command::new(helper)
+        } else {
+            let mut cmd = Command::new(access::binary());
+            cmd.args(["identity", "--profile"]);
+            cmd
+        };
+        let mut child = command
             .arg(dir.path().join("guest"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -390,6 +571,9 @@ mod tests {
         wait(&body, &window);
         assert!(fill(body.upcast_ref(), "Local name", "Friend"));
         assert!(fill(body.upcast_ref(), "Paste public card", &friend.card));
+        if std::env::var_os("IOA_PEOPLE_HELPER").is_none() {
+            assert!(combo(body.upcast_ref(), "Local category", 2));
+        }
         let confirm = "Full ID from a separate trusted channel";
         for id in ["bad", friend.id.as_str()] {
             assert!(fill(body.upcast_ref(), confirm, id));

@@ -73,7 +73,11 @@ pub(super) fn detail(p: &Panel, body: &Box, id: &str) {
         unavailable(p, body, "Bucket", "No longer listed by this Vault");
         return;
     };
-    let group = section(body, "Local copy", None);
+    let group = section(
+        body,
+        "Local copy",
+        Some(link(p, "Access", Page::Access(format!("bucket:{}", b.id)))),
+    );
     append(&group, &bucket_row(p, b));
     if let Some(access) = &b.participation {
         fact(
