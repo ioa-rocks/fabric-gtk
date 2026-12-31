@@ -7,24 +7,10 @@ fn node(c: &Context, x: f64, y: f64, radius: f64) {
     let _ = c.fill();
 }
 
-pub fn mark() -> DrawingArea {
-    let a = DrawingArea::builder()
-        .content_width(28)
-        .content_height(28)
-        .build();
-    a.set_draw_func(|_, c, _, _| {
-        c.set_source_rgb(0.05, 0.62, 0.53);
-        c.set_line_width(3.);
-        c.move_to(5., 21.);
-        c.line_to(13., 6.);
-        c.line_to(22., 21.);
-        c.close_path();
-        let _ = c.stroke();
-        for (x, y) in [(5., 21.), (13., 6.), (22., 21.)] {
-            node(c, x, y, 4.6);
-        }
-    });
-    a
+pub fn mark() -> gtk::Image {
+    let image = gtk::Image::from_icon_name(crate::APP_ID);
+    image.set_pixel_size(28);
+    image
 }
 
 pub fn constellation() -> DrawingArea {

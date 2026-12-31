@@ -1,0 +1,5 @@
+<gresources>
+  <gresource prefix="/rocks/ioa/Fabric/icons/scalable/apps">
+    <file>rocks.ioa.Fabric.svg</file>
+  </gresource>
+</gresources>

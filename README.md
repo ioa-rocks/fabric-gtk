@@ -48,13 +48,14 @@ node-only package selection.
 
 ### Build from source
 
-Use Rust and Cargo 1.93 or newer, Git, a C toolchain, pkg-config, GTK 4.14+
+Use Rust and Cargo 1.93 or newer, Git, a C toolchain, pkg-config,
+`glib-compile-resources`, GTK 4.14+
 and libadwaita 1.5+ development files. On Ubuntu 24.04 and 26.04, install
 the system dependencies with these commands.
 
 ```sh
 sudo apt update
-sudo apt install git build-essential pkg-config libgtk-4-dev libadwaita-1-dev
+sudo apt install git build-essential pkg-config libglib2.0-dev-bin libgtk-4-dev libadwaita-1-dev
 ```
 
 Check `rustc --version` and `cargo --version`. If either is missing or too
@@ -85,6 +86,10 @@ The installer checks its saved hashes before updating or removing files
 and stops if it finds an unrelated or edited installation.
 
 ### Manual binary install
+
+For the Fabric icon in GNOME Applications and Alt-Tab, use the per-user
+installer or the Debian package. GNOME matches windows to the installed
+`rocks.ioa.Fabric.desktop` launcher.
 
 For a command-line launch without a menu entry, use the same prerequisites
 and run these commands from a fresh `fabric-gtk` checkout instead of
@@ -273,7 +278,7 @@ python3 tests/indicator.py
 The installer test uses a temporary home and needs `desktop-file-validate`
 from `desktop-file-utils`. The indicator test needs the desktop debug
 binary, a Rust node, Python GObject bindings, a D-Bus session launcher,
-Xvfb, xauth, xdotool and xclip. It starts a private session
+Xvfb, xauth, xprop, xdotool and xclip. It starts a private session
 and display, registers a test watcher and activates the real menu over D-Bus.
 It checks paused display, manual refresh, clipboard contents and recovery
 after temporarily hiding the demo Astral socket. Set `FABRIC_PREVIEW` to an

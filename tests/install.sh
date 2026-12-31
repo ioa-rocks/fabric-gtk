@@ -23,7 +23,9 @@ rm "$bin"
 ./install.sh
 "$bin" --version
 desktop-file-validate "$entry"
-[[ -s $icon ]]
+grep -Fxq 'Icon=rocks.ioa.Fabric' "$entry"
+grep -Fxq 'StartupWMClass=fabric-gtk' "$entry"
+cmp data/rocks.ioa.Fabric.svg "$icon"
 ./install.sh
 cp "$entry" "$root/original"
 echo '# edited' >> "$entry"

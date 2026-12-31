@@ -82,7 +82,12 @@ def test():
         cmd = [APP, "--state", desk, "--background"]
         app = subprocess.Popen(cmd, env=env)
         try:
-            wait_until(visible)
+            window = wait_until(visible)
+            # The demo runs without an installed icon or launcher.
+            props = subprocess.check_output(
+                ["xprop", "-id", window, "WM_CLASS", "_NET_WM_ICON"], text=True)
+            assert 'WM_CLASS(STRING) = "fabric-gtk", "fabric-gtk"' in props, props[:200]
+            assert "_NET_WM_ICON(CARDINAL)" in props, props[:200]
             watcher = Gio.bus_own_name_on_connection(bus, WATCHER, Gio.BusNameOwnerFlags.NONE, None, None)
             wait_until(lambda: services)
             click("Quit Fabric Desktop")

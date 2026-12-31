@@ -15,7 +15,8 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 id=rocks.ioa.Fabric
 bin=$HOME/.local/bin/fabric-gtk
 entry=$data/applications/$id.desktop
-icon=$data/icons/hicolor/scalable/apps/$id.svg
+theme=$data/icons/hicolor
+icon=$theme/scalable/apps/$id.svg
 receipt=$data/$id/install.sha256
 paths=("$bin" "$icon" "$entry")
 for path in "${paths[@]}" "$receipt"; do
@@ -36,6 +37,7 @@ else
 fi
 if [[ ${1:-} == --uninstall ]]; then
     rm -- "${paths[@]}" "$receipt"
+    touch -c -- "$theme"
     echo "Removed Fabric Desktop for this user."
     exit 0
 fi
@@ -73,6 +75,8 @@ place() {
 }
 place target/release/fabric-gtk "$bin" 755
 place "data/$id.svg" "$icon" 644
+# Invalidate old icon caches before the shell sees the launcher.
+touch -c -- "$theme"
 place "$stage/$id.desktop" "$entry" 644
 sha256sum -- "${paths[@]}" > "$stage/receipt"
 place "$stage/receipt" "$receipt" 644

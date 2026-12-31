@@ -42,8 +42,14 @@ fn main() -> glib::ExitCode {
     } else {
         APP_ID
     };
-    let app = adw::Application::builder().application_id(id).build();
+    gio::resources_register_include!("fabric.gresource").expect("register Fabric artwork");
+    let app = adw::Application::builder()
+        .application_id(id)
+        // Share the embedded icon with the demo while keeping its separate bus name.
+        .resource_base_path("/rocks/ioa/Fabric")
+        .build();
     app.connect_startup(move |app| {
+        gtk::Window::set_default_icon_name(APP_ID);
         let css = gtk::CssProvider::new();
         css.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(
