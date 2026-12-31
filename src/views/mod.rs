@@ -177,7 +177,7 @@ pub fn render(p: &Panel, body: &Box) {
         Page::Identities => {
             let book = Box::new(Vertical, 0);
             body.append(&book);
-            p.identities.show(&book);
+            p.identities.show_for(&book, Some(p.client.workspace()));
             access::show(p, body, None);
         }
         Page::Access(scope) => {

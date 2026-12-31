@@ -1,5 +1,8 @@
 //! Fabric owns account keys and the local signed contact book. Scoped
 //! deployment actions are separate from contact verification.
+mod pairing;
+#[cfg(test)]
+mod pairing_test;
 use super::*;
 use gtk::{gio, glib};
 use serde::Deserialize;
@@ -52,7 +55,12 @@ pub(crate) struct IdentitySession {
 }
 
 impl IdentitySession {
-    pub(super) fn show(&self, body: &Box) {
+    #[cfg(test)]
+    fn show(&self, body: &Box) {
+        self.show_for(body, None);
+    }
+
+    pub(super) fn show_for(&self, body: &Box, workspace: Option<&Path>) {
         if std::env::var_os("FABRIC_DEMO").is_some()
             && std::env::var_os("IOA_PEOPLE_PROFILE").is_none()
         {
@@ -72,6 +80,7 @@ impl IdentitySession {
             .clone()
             .unwrap_or_else(|| root.clone());
         let view = View {
+            workspace: workspace.map(Path::to_path_buf),
             root,
             path,
             session: self.clone(),
@@ -90,6 +99,7 @@ struct Choice {
 
 #[derive(Clone)]
 struct View {
+    workspace: Option<PathBuf>,
     root: PathBuf,
     path: PathBuf,
     session: IdentitySession,
@@ -200,8 +210,15 @@ async fn request<T: serde::de::DeserializeOwned>(
             profile.as_os_str(),
         ],
     };
+    communicate(&args, input).await
+}
+
+async fn communicate<T: serde::de::DeserializeOwned>(
+    args: &[&std::ffi::OsStr],
+    input: Value,
+) -> Result<T, String> {
     let proc = gio::Subprocess::newv(
-        &args,
+        args,
         gio::SubprocessFlags::STDIN_PIPE
             | gio::SubprocessFlags::STDOUT_PIPE
             | gio::SubprocessFlags::STDERR_PIPE,
@@ -475,6 +492,7 @@ fn render(body: &Box, view: &View, book: Book) {
             let group = section(body, "My identities", None);
             switches(body, &group, view);
         }
+        pairing::button(body, view, &book);
         note(body, "Create a local identity", "title-2");
         note(
             body,
@@ -492,6 +510,7 @@ fn render(body: &Box, view: &View, book: Book) {
         );
     }
     identities(body, view, &book);
+    pairing::button(body, view, &book);
     if !book.notice.is_empty() {
         note(body, &book.notice, "success");
     }
@@ -572,7 +591,7 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    fn find(root: &gtk::Widget, text: &str) -> Option<gtk::Button> {
+    pub(super) fn find(root: &gtk::Widget, text: &str) -> Option<gtk::Button> {
         if let Some(button) = root.downcast_ref::<gtk::Button>()
             && button.label().as_deref() == Some(text)
         {
@@ -588,7 +607,7 @@ mod tests {
         None
     }
 
-    fn fill(root: &gtk::Widget, title: &str, text: &str) -> bool {
+    pub(super) fn fill(root: &gtk::Widget, title: &str, text: &str) -> bool {
         if let Some(field) = root.downcast_ref::<adw::EntryRow>()
             && field.title() == title
         {

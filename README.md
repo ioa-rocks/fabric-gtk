@@ -339,6 +339,40 @@ private. Anyone with access can associate the identities. A custom
 `IOA_PEOPLE_HELPER` keeps the single-profile interface for legacy helpers
 and the hosting lab.
 
+### Pair devices
+
+Pairing gives another device a **read-only copy**. It can display
+the public card and optionally a snapshot of your contacts. The other
+device cannot sign for you or change the original. Use test identities.
+
+Use a current Fabric Desktop and a matching `fabric-rs` with
+`fabric-rs pair --help` on both devices. Run Fabric on both in the
+same trusted circle with Astral enabled. The receiver needs an unlocked
+desktop keyring implementing Secret Service. On Ubuntu install the helper
+with `sudo apt install libsecret-tools` if `secret-tool` is missing.
+
+1. On the original device, press **Ctrl+P**, select a local identity,
+   open **Pair devices** and click **Start pairing**.
+2. On the receiver, open **Ctrl+P → Pair devices**. An empty profile
+   works. Click **Refresh** if needed. Match the device and invitation
+   label, then click **Request copy**.
+3. On the original, click **Refresh**. Check the requesting device and
+   type the 12 characters shown on the receiver. Read them directly
+   from your own device. The code identifies this request and is public.
+   Leave contacts unchecked to share just the card. Including contacts
+   sends every local alias, ID, category and verification time.
+4. Choose **Approve copy**. On the receiver, click **Finish pairing**
+   within ten minutes. Compare the full account IDs on the two devices.
+
+Reopen the copy offline under **Pair devices → Read-only copies**.
+The device key lives in the receiving keyring. Other processes under
+the same user may have access. Existing account keys remain in their
+original plaintext files. The copy does not receive future changes.
+**Remove link** on the owner removes the saved recipient. **Forget** on
+the receiver removes that copy and its key. Neither can recall exported
+data. See [Fabric pairing](https://github.com/ioa-rocks/fabric-rs/tree/main/crates/ioa-identity#pair-a-second-device)
+for invitation metadata and limits.
+
 ### Accounts and access
 
 **Local grants** groups the inventory by audience DID. It includes
